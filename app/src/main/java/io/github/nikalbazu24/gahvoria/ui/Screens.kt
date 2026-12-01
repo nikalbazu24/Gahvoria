@@ -531,6 +531,30 @@ private fun GameEngineTab(s: AppState, g: Game, profile: io.github.nikalbazu24.g
     Glass(Modifier.fillMaxWidth()) {
         RowItem("Carátula", coverText, onClick = { s.coverEditorFor = g }) { T("Editar", 12.sp, FontWeight.Bold, c.accent) }
     }
+    var updateUrl by remember(g.path, s.updateUrlTick) { mutableStateOf(s.gameUpdateUrl(g)) }
+    val activeNotice = s.updateNoticeFor(g)
+    Glass(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                T("Avisos de actualización", 14.sp, FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                if (activeNotice != null) Tag("Nueva v${activeNotice.availableVersion}", c.ok)
+            }
+            T(
+                "Opcional: pega el enlace oficial de GitHub o versión del creador para que la campana te avise cuando salga una nueva versión. También detecta archivos nuevos en Descargas.",
+                12.sp, FontWeight.Medium, c.muted,
+            )
+            Field(updateUrl, "https://github.com/creador/juego") { updateUrl = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SecondaryButton("Guardar enlace", Modifier.weight(1f)) { s.setGameUpdateUrl(g, updateUrl) }
+                if (s.gameUpdateUrl(g).isNotEmpty()) {
+                    SecondaryButton("Quitar", Modifier.width(96.dp)) {
+                        updateUrl = ""
+                        s.setGameUpdateUrl(g, "")
+                    }
+                }
+            }
+        }
+    }
 }
 
 // -------------------------------------------------------------------- add & install (side-by-side on Thor)

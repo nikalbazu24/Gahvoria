@@ -76,8 +76,10 @@ Documento completo: https://claude.ai/artifact/HwzQwtcr6CKk8T3ew25cRj
 ## Interfaz v2, icono Prisma G, sin Tienda, mando con combos y compatibilidad (0.6, en pruebas)
 - **Nuevo icono «Prisma G»** (`tools/make_icon.py`, `ic_fg_*.xml`, mipmaps PNG, banner TV, `Components.kt`, `LoadingScreen.java`): emblema geométrico facetado en «G» con chispa de Play interior, generado en las 11 paletas y monocromo.
 - **Pestaña Tienda eliminada por completo**: borrados `StoreScreen`, `StoreCatalog`, `StoreImages`, `StoreArt` y `assets/store.json` para evitar cualquier fricción o problema de derechos en la comunidad. Gahvoria se centra al 100 % en ejecutar y organizar los juegos locales del usuario.
-- **Rediseño completo a pantalla completa (`GahvoriaApp`, `LibraryScreen`, `Screens`)**:
-  - Rail lateral delgado (68 dp) en la AYN Thor y barra flotante de 4 pestañas (Biblioteca, Instalar, Actualizar, Ajustes) en teléfono.
+- **Rediseño completo a pantalla completa (`GahvoriaApp`, `LibraryScreen`, `Screens`, `NotificationsDialog`)**:
+  - Barra de acciones/navegación abajo tanto en la **AYN Thor** (barra flotante horizontal compacta centrada de 1 fila) como en teléfono, aprovechando el 100 % del ancho de pantalla.
+  - Icono **Prisma G** sin repeticiones (solo aparece una vez en la cabecera principal).
+  - **Campana de notificaciones de actualizaciones de juegos** (`core/GameUpdateNotifier.kt`, `NotificationsDialog.kt`): contador de no leídas en la barra superior, detección automática local de archivos `.zip`/`.7z`/`.rar` más nuevos en `Descargas` / `Gahvoria/Actualizaciones`, comprobación opcional de enlaces oficiales por juego (GitHub Releases o archivo de versión) y avisos de la propia app.
   - Biblioteca en modo **Consola** (Hero Banner a sangre con carátula difuminada, acciones directas y estantería horizontal abajo) y modo **Muro** (cuadrícula densa de 2–5 columnas aprovechando todo el ancho).
   - Opciones del juego divididas en 2 paneles en la Thor (portada y acciones rápidas a la izquierda, ajustes a la derecha), e Instalar / Actualizar en doble columna.
   - Mantiene las 11 paletas (Grafito y coral por defecto), Montserrat, foco para mando en la Thor y compatibilidad íntegra con frontends externos (`LaunchActivity`, `Shortcuts`, `.gahvoria` para Díptico, Daijishō, ES-DE, Cocoon e iiSU).

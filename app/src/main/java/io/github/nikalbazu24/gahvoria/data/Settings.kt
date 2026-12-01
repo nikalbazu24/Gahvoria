@@ -132,9 +132,21 @@ class Settings(context: Context) {
     fun setCoverCrop(path: String, spec: String) =
         prefs.edit().apply { if (spec.isEmpty()) remove("cover_crop:$path") else putString("cover_crop:$path", spec) }.apply()
 
+    /** Optional user/creator-supplied official release/version URL for checking updates of a single game. */
+    fun gameUpdateUrl(path: String): String = prefs.getString("update_url:$path", "") ?: ""
+    fun setGameUpdateUrl(path: String, url: String) {
+        val clean = url.trim()
+        prefs.edit().apply { if (clean.isEmpty()) remove("update_url:$path") else putString("update_url:$path", clean) }.apply()
+    }
+
+    /** IDs of game/app update notifications already viewed by the player in the notification bell panel. */
+    var seenNotices: Set<String>
+        get() = prefs.getStringSet("seen_notices", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("seen_notices", v).apply()
+
     /** Everything kept about one game (touch layout, controller, compat, translation, screen, engine memory) when it is deleted. */
     fun forgetGame(path: String) = prefs.edit().apply {
-        for (k in listOf("pad", "ctrl", "compat", "cover_crop", "tr_game", "wide", "screen", "retro", "tilt", "engine_last", "engine_ok", "engine_retry", "mine")) remove("$k:$path")
+        for (k in listOf("pad", "ctrl", "compat", "cover_crop", "update_url", "tr_game", "wide", "screen", "retro", "tilt", "engine_last", "engine_ok", "engine_retry", "mine")) remove("$k:$path")
     }.apply()
 
     /** The introduction was finished or skipped once. */

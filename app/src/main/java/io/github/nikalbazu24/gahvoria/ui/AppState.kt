@@ -209,6 +209,7 @@ class AppState(private val activity: Activity) {
         if (selected >= games.size) selected = 0
         if (autoCheck && System.currentTimeMillis() - lastCheck > 6L * 3600_000 && update is UpdateState.Idle) checkUpdate()
         refreshCovers()
+        if (games.isNotEmpty() && !checkingGameUpdates) checkGameUpdates(silent = true)
     }
 
     fun askAccess() = Storage.askAccess(activity)
@@ -896,6 +897,7 @@ class AppState(private val activity: Activity) {
                     coverVersion++
                     refreshCovers()
                     refreshShortcuts()
+                    checkGameUpdates(silent = true)
                     val backupNote = if (backedUp > 0) " Respaldé $backedUp partidas en Gahvoria/Respaldos." else ""
                     say("${g.title} actualizado (${r.updatedFiles} archivos) y caché regenerada.$backupNote", NoticeKind.OK)
                 }.onFailure {
@@ -903,6 +905,169 @@ class AppState(private val activity: Activity) {
                 }
             }
         }, "GahvoriaUpdate").start()
+    }
+
+    // ---- Game update notification bell (local archive scan + optional per-game official URL)
+
+    var notificationsOpen by mutableStateOf(false)
+    var gameUpdates by mutableStateOf<List<io.github.nikalbazu24.gahvoria.core.GameUpdateNotice>>(emptyList())
+        private set
+    var checkingGameUpdates by mutableStateOf(false)
+        private set
+    var seenNoticeIds by mutableStateOf(settings.seenNotices)
+        private set
+    var updateUrlTick by mutableIntStateOf(0)
+        private set
+
+    val appUpdateNoticeId: String?
+        get() = when (val u = update) {
+            is UpdateState.Available -> "app:${u.release.versionCode}"
+            is UpdateState.Ready -> "app:${u.release.versionCode}"
+            else -> null
+        }
+
+    val totalNotificationCount: Int
+        get() = gameUpdates.size + (if (appUpdateNoticeId != null) 1 else 0)
+
+    val unreadNotificationCount: Int
+        get() {
+            val unreadGames = gameUpdates.count { it.id !in seenNoticeIds }
+            val unreadApp = if (appUpdateNoticeId != null && appUpdateNoticeId !in seenNoticeIds) 1 else 0
+            return unreadGames + unreadApp
+        }
+
+    fun updateNoticeFor(g: Game): io.github.nikalbazu24.gahvoria.core.GameUpdateNotice? =
+        gameUpdates.firstOrNull { it.gamePath == g.path }
+
+    fun openNotifications() {
+        notificationsOpen = true
+        val ids = buildSet {
+            addAll(seenNoticeIds)
+            gameUpdates.forEach { add(it.id) }
+            appUpdateNoticeId?.let { add(it) }
+        }
+        seenNoticeIds = ids
+        settings.seenNotices = ids
+    }
+
+    fun gameUpdateUrl(g: Game): String {
+        updateUrlTick
+        return settings.gameUpdateUrl(g.path)
+    }
+
+    fun setGameUpdateUrl(g: Game, raw: String) {
+        val clean = raw.trim()
+        if (clean.isNotEmpty() && io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.normalizeCheckUrl(clean) == null) {
+            say("Usa un enlace oficial https:// (por ejemplo un repositorio de GitHub o un archivo de versión).", NoticeKind.WARN)
+            return
+        }
+        settings.setGameUpdateUrl(g.path, clean)
+        updateUrlTick++
+        if (clean.isEmpty()) {
+            say("Enlace de avisos quitado para ${g.title}.", NoticeKind.INFO)
+        } else {
+            say("Enlace de avisos guardado. Comprobando versión…", NoticeKind.OK)
+        }
+        checkGameUpdates(silent = true)
+    }
+
+    fun startUpdateFromFile(g: Game, file: File) {
+        notificationsOpen = false
+        startUpdateGame(g)
+        pickUpdateArchive(Uri.fromFile(file))
+    }
+
+    fun openExternalUrl(url: String) {
+        if (!url.startsWith("https://", ignoreCase = true)) return
+        runCatching {
+            activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+        }.onFailure {
+            say("No pude abrir el enlace en el navegador.", NoticeKind.WARN)
+        }
+    }
+
+    /**
+     * Scans local Downloads / Gahvoria/Actualizaciones folders for newer game archives and checks any optional
+     * official release URL configured per game. Never contacts third-party catalogs or stores.
+     */
+    fun checkGameUpdates(silent: Boolean = false) {
+        if (checkingGameUpdates) return
+        val list = games
+        if (list.isEmpty()) {
+            gameUpdates = emptyList()
+            if (!silent) say("Añade juegos primero para comprobar actualizaciones.", NoticeKind.INFO)
+            return
+        }
+        checkingGameUpdates = true
+        Thread({
+            val notices = LinkedHashMap<String, io.github.nikalbazu24.gahvoria.core.GameUpdateNotice>()
+            val refs = list.map { g ->
+                val ver = runCatching { Launcher.profile(g).gameVersion }.getOrDefault("")
+                io.github.nikalbazu24.gahvoria.core.GameVersionRef(g.path, g.title, ver)
+            }
+            if (hasAccess) {
+                val root = Storage.root()
+                val dirs = listOf(
+                    File(root, "Download"),
+                    File(root, "Downloads"),
+                    File(root, "Gahvoria/Actualizaciones"),
+                    File(root, "Gahvoria/Updates"),
+                )
+                runCatching { io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.scanLocalArchives(refs, dirs) }
+                    .getOrDefault(emptyList())
+                    .forEach { notices[it.gamePath] = it }
+            }
+            for (ref in refs) {
+                val rawUrl = settings.gameUpdateUrl(ref.path)
+                val endpoint = io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.normalizeCheckUrl(rawUrl) ?: continue
+                runCatching {
+                    val conn = java.net.URL(endpoint).openConnection() as java.net.HttpURLConnection
+                    conn.connectTimeout = 6000
+                    conn.readTimeout = 6000
+                    conn.setRequestProperty("User-Agent", "Gahvoria/${BuildConfig.VERSION_NAME}")
+                    conn.setRequestProperty("Accept", "application/vnd.github+json, text/plain, */*")
+                    try {
+                        if (conn.responseCode in 200..299) {
+                            val body = conn.inputStream.bufferedReader().use { it.readText().take(32_768) }
+                            val parsed = io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.parseRemoteVersion(body)
+                            if (parsed != null) {
+                                val (remoteVer, htmlUrl) = parsed
+                                if (io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.isNewer(remoteVer, ref.installedVersion)) {
+                                    val prev = notices[ref.path]
+                                    if (prev == null || io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.compareVersions(remoteVer, prev.availableVersion) > 0) {
+                                        val page = io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.browserUrlFor(rawUrl, htmlUrl)
+                                        notices[ref.path] = io.github.nikalbazu24.gahvoria.core.GameUpdateNotice(
+                                            gamePath = ref.path,
+                                            gameTitle = ref.title,
+                                            currentVersion = io.github.nikalbazu24.gahvoria.core.GameUpdateNotifier.cleanVersion(ref.installedVersion),
+                                            availableVersion = remoteVer,
+                                            source = io.github.nikalbazu24.gahvoria.core.UpdateSource.REMOTE_URL,
+                                            target = page,
+                                            displayHint = "Enlace oficial configurado",
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+            }
+            val found = notices.values.toList()
+            activity.runOnUiThread {
+                gameUpdates = found
+                checkingGameUpdates = false
+                if (!silent) {
+                    val msg = when {
+                        found.isEmpty() -> "No encontré versiones más nuevas para tus juegos."
+                        found.size == 1 -> "1 actualización detectada: ${found[0].gameTitle} v${found[0].availableVersion}."
+                        else -> "${found.size} actualizaciones de juegos detectadas."
+                    }
+                    say(msg, if (found.isEmpty()) NoticeKind.INFO else NoticeKind.OK)
+                }
+            }
+        }, "GahvoriaGameUpdates").start()
     }
 
     // ---- Automatic save discovery from JoiPlay, Kirin, Navia XP, Essentia

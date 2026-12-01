@@ -128,27 +128,6 @@ private fun TopUtilityBar(s: AppState, searchOpen: Boolean, onToggleSearch: () -
         }
         Spacer(Modifier.weight(1f))
 
-        val u = s.update
-        if (u is UpdateState.Available || u is UpdateState.Ready || u is UpdateState.Downloading) {
-            val name = when (u) {
-                is UpdateState.Available -> u.release.versionName
-                is UpdateState.Ready -> u.release.versionName
-                is UpdateState.Downloading -> u.release.versionName
-                else -> ""
-            }
-            Row(
-                Modifier.press(CircleShape) { s.tab = Tab.UPDATES }
-                    .background(c.ok.copy(alpha = .16f), CircleShape)
-                    .border(1.dp, c.ok.copy(alpha = .4f), CircleShape)
-                    .padding(horizontal = 9.dp, vertical = 5.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(c.ok))
-                Spacer(Modifier.width(5.dp))
-                T("v$name", 11.sp, FontWeight.ExtraBold, c.ok)
-            }
-        }
-
         if (s.games.size >= 4) {
             val sShape = RoundedCornerShape(11.dp)
             Box(
@@ -176,6 +155,8 @@ private fun TopUtilityBar(s: AppState, searchOpen: Boolean, onToggleSearch: () -
                 ) { T("Muro", 10.sp, FontWeight.ExtraBold, if (isGrid) c.onAccent else c.muted) }
             }
         }
+
+        NotificationBellButton(s)
     }
 }
 
@@ -253,6 +234,7 @@ private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) 
     val support = g.inspection.support
     val saves = remember(g.path, g.lastPlayed) { if (g.kind.isRpgMaker) Saves.list(s.saveDir(g)) else emptyList<File>() }
     val hasCustomCtrl = s.hasGameController(g)
+    val updateNotice = s.updateNoticeFor(g)
 
     val bmp by produceState(s.covers.peekMemory(g), g.path, s.coverVersion) {
         value = withContext(Dispatchers.IO) { s.covers.peek(g) }
@@ -308,6 +290,7 @@ private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) 
                         Tag(stText, stColor)
                         Tag(g.inspection.engineLabel, Color(0xFFD5D7E4))
                         if (hasCustomCtrl) Tag("Mando propio", c.accent)
+                        if (updateNotice != null) Tag("Nueva v${updateNotice.availableVersion}", c.ok)
                     }
 
                     T(g.title, 26.sp, FontWeight.ExtraBold, Color.White, maxLines = 2)
@@ -334,7 +317,13 @@ private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) 
                         ) { s.play(g) }
                         HeroActionChip("Opciones") { s.optionsFor = g }
                         HeroActionChip("Carátula") { s.coverEditorFor = g }
-                        HeroActionChip("Actualizar") { s.startUpdateGame(g) }
+                        HeroActionChip(if (updateNotice != null) "Actualizar ↑" else "Actualizar") {
+                            if (updateNotice != null && updateNotice.source == io.github.nikalbazu24.gahvoria.core.UpdateSource.LOCAL_ARCHIVE) {
+                                s.startUpdateFromFile(g, File(updateNotice.target))
+                            } else {
+                                s.startUpdateGame(g)
+                            }
+                        }
                     }
                 }
             }
@@ -347,7 +336,10 @@ private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) 
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     CartridgeCard(s, g, Modifier.fillMaxHeight().aspectRatio(0.75f), radius = 16.dp) { s.play(g) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Tag(g.inspection.engineLabel, Color(0xFFD5D7E4))
+                        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Tag(g.inspection.engineLabel, Color(0xFFD5D7E4))
+                            if (updateNotice != null) Tag("v${updateNotice.availableVersion}", c.ok)
+                        }
                         T(g.title, 20.sp, FontWeight.ExtraBold, Color.White, maxLines = 2)
                         T(progressLine(g, saves.size, support), 12.sp, FontWeight.Medium, Color(0xCCD5D7E4), maxLines = 2)
                         if (g.playMs > 60_000) T(playTime(g.playMs) + " jugadas", 11.sp, FontWeight.Bold, c.accent)
@@ -456,14 +448,26 @@ fun CartridgeCard(
             g.essentials -> "ESS"
             else -> "XP"
         }
-        T(
-            engineTag,
-            9.sp,
-            FontWeight.ExtraBold,
-            Color(0xFFF2F2F6),
-            Modifier.padding(8.dp).clip(CircleShape).background(Color(0xA6080810)).padding(horizontal = 7.dp, vertical = 3.dp),
-            spacing = .6.sp,
-        )
+        val notice = s.updateNoticeFor(g)
+        Row(Modifier.padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            T(
+                engineTag,
+                9.sp,
+                FontWeight.ExtraBold,
+                Color(0xFFF2F2F6),
+                Modifier.clip(CircleShape).background(Color(0xA6080810)).padding(horizontal = 7.dp, vertical = 3.dp),
+                spacing = .6.sp,
+            )
+            if (notice != null) {
+                T(
+                    "↑ v${notice.availableVersion}",
+                    9.sp,
+                    FontWeight.ExtraBold,
+                    Color(0xFF0A140F),
+                    Modifier.clip(CircleShape).background(c.ok).padding(horizontal = 6.dp, vertical = 3.dp),
+                )
+            }
+        }
 
         Column(Modifier.align(Alignment.BottomStart).padding(10.dp)) {
             T(g.title, 13.sp, FontWeight.ExtraBold, Color(0xFFF2F2F6), maxLines = 2)
@@ -493,7 +497,14 @@ private fun EmptyDeck(s: AppState) {
     Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
         Glass(Modifier.fillMaxWidth().padding(horizontal = 6.dp), radius = 26.dp) {
             Column(Modifier.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Cartridge(64.dp)
+                Box(
+                    Modifier.size(56.dp).clip(RoundedCornerShape(18.dp))
+                        .background(c.accent.copy(alpha = .14f))
+                        .border(1.dp, c.accent.copy(alpha = .32f), RoundedCornerShape(18.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    T("+", 28.sp, FontWeight.ExtraBold, c.accent)
+                }
                 T("Tu colección empieza aquí", 22.sp, FontWeight.ExtraBold, align = TextAlign.Center)
                 T(
                     "Instala tus juegos de RPG Maker o Pokémon Essentials desde un .zip / .rar / .7z o elige una carpeta ya extraída. Compatible con Díptico, Daijishō y ES-DE.",

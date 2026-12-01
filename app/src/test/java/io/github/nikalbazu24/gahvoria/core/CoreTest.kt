@@ -701,4 +701,46 @@ class CoreTest {
         assertTrue(GameCompat.decode("", defaultPureRmxp = true).pureRmxp)
         assertFalse(GameCompat.decode("", defaultPureRmxp = false).pureRmxp)
     }
+
+    @Test fun gameUpdateNotifierDetectsNewerLocalArchivesOnly() {
+        val root = Files.createTempDirectory("updates").toFile()
+        val downloads = File(root, "Download").apply { mkdirs() }
+        File(downloads, "Pokemon_Iberia_v2.1.zip").writeText("zip")
+        File(downloads, "Pokemon_Iberia_v2.10.7z").writeText("7z")
+        File(downloads, "Pokemon_Opalo_1.5.rar").writeText("rar")
+        File(downloads, "unrelated_2025.zip").writeText("zip")
+
+        val games = listOf(
+            GameVersionRef("/games/Iberia", "Pokémon Iberia", "2.0"),
+            GameVersionRef("/games/Opalo", "Pokémon Ópalo", "2.0"),
+        )
+        val notices = GameUpdateNotifier.scanLocalArchives(games, listOf(downloads))
+        assertEquals(1, notices.size)
+        assertEquals("Pokémon Iberia", notices[0].gameTitle)
+        assertEquals("2.10", notices[0].availableVersion)
+        assertEquals(UpdateSource.LOCAL_ARCHIVE, notices[0].source)
+        assertTrue(GameUpdateNotifier.isNewer("2.10", "2.2"))
+        assertTrue(GameUpdateNotifier.isNewer("1.4b", "1.4a"))
+        assertFalse(GameUpdateNotifier.isNewer("1.5", "2.0"))
+    }
+
+    @Test fun gameUpdateNotifierNormalizesAndParsesOfficialReleaseUrls() {
+        assertEquals(
+            "https://api.github.com/repos/owner/my-game/releases/latest",
+            GameUpdateNotifier.normalizeCheckUrl("https://github.com/owner/my-game"),
+        )
+        assertEquals(
+            "https://api.github.com/repos/owner/my-game/releases/latest",
+            GameUpdateNotifier.normalizeCheckUrl("https://github.com/owner/my-game/releases"),
+        )
+        assertNull(GameUpdateNotifier.normalizeCheckUrl("http://insecure.example.com/ver.txt"))
+
+        val ghJson = """{"tag_name":"v3.2.1","html_url":"https://github.com/owner/my-game/releases/tag/v3.2.1"}"""
+        val parsedGh = GameUpdateNotifier.parseRemoteVersion(ghJson)
+        assertEquals("3.2.1", parsedGh?.first)
+        assertEquals("https://github.com/owner/my-game/releases/tag/v3.2.1", parsedGh?.second)
+
+        assertEquals("1.8.4", GameUpdateNotifier.parseRemoteVersion("""GAME_VERSION = "1.8.4"""" )?.first)
+        assertEquals("4.0", GameUpdateNotifier.parseRemoteVersion("v4.0\n")?.first)
+    }
 }

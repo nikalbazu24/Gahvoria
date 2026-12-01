@@ -77,20 +77,22 @@ fun GahvoriaApp(s: AppState) {
                     .safeDrawingPadding(),
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
-                    val rail = maxWidth > maxHeight && maxWidth > 600.dp
+                    val wide = maxWidth > 600.dp
                     val hasModal = s.errorReport != null || s.intro != null || s.deleting != null ||
-                        s.importOffer != null || s.coverEditorFor != null || s.updatingGame != null
+                        s.importOffer != null || s.coverEditorFor != null || s.updatingGame != null || s.notificationsOpen
                     val blurred = if (hasModal) Modifier.blur(16.dp) else Modifier
 
-                    if (rail) {
-                        Row(Modifier.fillMaxSize().then(blurred)) {
-                            ConsoleDock(s, vertical = true, Modifier.fillMaxHeight().padding(start = 10.dp, top = 10.dp, bottom = 10.dp))
-                            Box(Modifier.weight(1f).fillMaxHeight()) { AppContent(s) }
-                        }
-                    } else {
-                        Column(Modifier.fillMaxSize().then(blurred)) {
-                            Box(Modifier.weight(1f).fillMaxWidth()) { AppContent(s) }
-                            ConsoleDock(s, vertical = false, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
+                    Column(Modifier.fillMaxSize().then(blurred)) {
+                        Box(Modifier.weight(1f).fillMaxWidth()) { AppContent(s) }
+                        Box(
+                            Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 12.dp, vertical = if (wide) 7.dp else 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            ConsoleDock(
+                                s = s,
+                                wide = wide,
+                                modifier = if (wide) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
+                            )
                         }
                     }
 
@@ -99,10 +101,11 @@ fun GahvoriaApp(s: AppState) {
                     s.importOffer?.let { ImportDialog(s, it) }
                     s.coverEditorFor?.let { CoverEditorDialog(s, it) }
                     s.updatingGame?.let { UpdateGameDialog(s, it) }
+                    if (s.notificationsOpen) NotificationsDialog(s)
                     s.intro?.let { IntroScreen(it, s.introIsUpdate) { s.finishIntro() } }
                     s.zipProgress?.let { text -> ProgressPill(text, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) }
                     s.notice?.let { n ->
-                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (rail) 14.dp else 82.dp)) { s.notice = null }
+                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 66.dp else 82.dp)) { s.notice = null }
                     }
                 }
             }
@@ -201,56 +204,55 @@ private fun NoticeIcon(kind: NoticeKind, tint: Color) {
     }
 }
 
-/** Slim 4-tab Console Dock (68dp vertical rail on AYN Thor, compact floating dock on phone). */
+/**
+ * Bottom floating 4-tab action bar on both AYN Thor and phones (no repeated app icon):
+ *  - On wide/Thor screens: slim single-row pill with icon + label side-by-side (~46dp tall) freeing 100% width.
+ *  - On phones: compact 4-tab floating dock.
+ */
 @Composable
-private fun ConsoleDock(s: AppState, vertical: Boolean, modifier: Modifier) {
+private fun ConsoleDock(s: AppState, wide: Boolean, modifier: Modifier) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(22.dp)
+    val shape = RoundedCornerShape(if (wide) 20.dp else 22.dp)
     val items = listOf(
         Tab.LIBRARY to "Juegos",
         Tab.ADD to "Instalar",
         Tab.UPDATES to "App",
         Tab.SETTINGS to "Ajustes",
     )
-    val pending = s.update.let { it is UpdateState.Available || it is UpdateState.Ready }
+    val pendingApp = s.update.let { it is UpdateState.Available || it is UpdateState.Ready }
+    val pendingGames = s.gameUpdates.isNotEmpty()
 
-    val item = @Composable { mod: Modifier, t: Tab, label: String ->
-        val on = s.tab == t && s.optionsFor == null && !s.creatorOpen
-        val itemShape = RoundedCornerShape(16.dp)
-        Box(
-            mod.press(itemShape, role = Role.Tab) { s.optionsFor = null; s.creatorOpen = false; s.tab = t }
-                .background(if (on) c.accent.copy(alpha = .18f) else Color.Transparent, itemShape)
-                .border(1.dp, if (on) c.accent.copy(alpha = .42f) else Color.Transparent, itemShape)
-                .padding(vertical = 8.dp, horizontal = 4.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                DockIcon(t, if (on) c.accent else c.faint)
-                Spacer(Modifier.height(3.dp))
-                T(label, 10.sp, if (on) FontWeight.ExtraBold else FontWeight.SemiBold, if (on) c.ink else c.faint, maxLines = 1)
+    Row(
+        modifier.clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(5.dp),
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        items.forEach { (t, label) ->
+            val on = s.tab == t && s.optionsFor == null && !s.creatorOpen
+            val itemShape = RoundedCornerShape(15.dp)
+            Box(
+                Modifier.weight(1f)
+                    .press(itemShape, role = Role.Tab) { s.optionsFor = null; s.creatorOpen = false; s.tab = t }
+                    .background(if (on) c.accent.copy(alpha = .18f) else Color.Transparent, itemShape)
+                    .border(1.dp, if (on) c.accent.copy(alpha = .42f) else Color.Transparent, itemShape)
+                    .padding(vertical = if (wide) 9.dp else 8.dp, horizontal = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (wide) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        DockIcon(t, if (on) c.accent else c.faint)
+                        T(label, 11.sp, if (on) FontWeight.ExtraBold else FontWeight.SemiBold, if (on) c.ink else c.faint, maxLines = 1)
+                    }
+                } else {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        DockIcon(t, if (on) c.accent else c.faint)
+                        Spacer(Modifier.height(3.dp))
+                        T(label, 10.sp, if (on) FontWeight.ExtraBold else FontWeight.SemiBold, if (on) c.ink else c.faint, maxLines = 1)
+                    }
+                }
+                if ((t == Tab.UPDATES && pendingApp) || (t == Tab.LIBRARY && pendingGames)) {
+                    Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp).size(7.dp).clip(CircleShape).background(c.accent))
+                }
             }
-            if (t == Tab.UPDATES && pending) {
-                Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp).size(7.dp).clip(CircleShape).background(c.accent))
-            }
-        }
-    }
-
-    if (vertical) {
-        Column(
-            modifier.width(68.dp).clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(horizontal = 5.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(Modifier.padding(vertical = 4.dp)) { Cartridge(34.dp) }
-            Spacer(Modifier.height(2.dp))
-            items.forEach { (t, l) -> item(Modifier.fillMaxWidth(), t, l) }
-        }
-    } else {
-        Row(
-            modifier.clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(5.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            items.forEach { (t, l) -> item(Modifier.weight(1f), t, l) }
         }
     }
 }
