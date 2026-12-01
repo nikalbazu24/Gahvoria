@@ -164,6 +164,84 @@ public class Gamepad
         applyLayout();
     }
 
+    private final ControllerMapper mMapper = new ControllerMapper();
+    private final android.os.Handler mAutoHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private boolean mAutoFire = false;
+    private final java.util.Map<Integer, Runnable> mAutoTasks = new java.util.HashMap<>();
+    private final ControllerMapper.Sink mSink = new ControllerMapper.Sink()
+    {
+        @Override public void onKeyDown(int keycode) { emitKeyDown(keycode); }
+        @Override public void onKeyUp(int keycode) { emitKeyUp(keycode); }
+        @Override public void onAction(String action, boolean down) { mOnActionListener.onAction(action, down); }
+    };
+
+    /** Loads a custom controller remapping + combo specification (from core/ControllerMap). */
+    public void setControllerSpec(String spec)
+    {
+        mMapper.loadSpec(spec);
+    }
+
+    /** Enables or disables Auto Fire (rapidly repeats held action buttons). */
+    public void setAutoFire(boolean on)
+    {
+        if (mAutoFire == on) return;
+        mAutoFire = on;
+        if (!on) stopAllAutoFire();
+    }
+
+    public boolean isAutoFire()
+    {
+        return mAutoFire;
+    }
+
+    private boolean isRepeatableKey(int keycode)
+    {
+        return keycode != KeyEvent.KEYCODE_DPAD_UP
+            && keycode != KeyEvent.KEYCODE_DPAD_DOWN
+            && keycode != KeyEvent.KEYCODE_DPAD_LEFT
+            && keycode != KeyEvent.KEYCODE_DPAD_RIGHT;
+    }
+
+    private void emitKeyDown(int keycode)
+    {
+        mOnKeyDownListener.onKeyDown(keycode);
+        if (mAutoFire && isRepeatableKey(keycode) && !mAutoTasks.containsKey(keycode)) {
+            final boolean[] down = {true};
+            Runnable pulse = new Runnable()
+            {
+                @Override
+                public void run()
+                {
+                    if (!mAutoFire || !mAutoTasks.containsKey(keycode)) return;
+                    if (down[0]) {
+                        mOnKeyUpListener.onKeyUp(keycode);
+                        down[0] = false;
+                        mAutoHandler.postDelayed(this, 42);
+                    } else {
+                        mOnKeyDownListener.onKeyDown(keycode);
+                        down[0] = true;
+                        mAutoHandler.postDelayed(this, 42);
+                    }
+                }
+            };
+            mAutoTasks.put(keycode, pulse);
+            mAutoHandler.postDelayed(pulse, 84);
+        }
+    }
+
+    private void emitKeyUp(int keycode)
+    {
+        Runnable task = mAutoTasks.remove(keycode);
+        if (task != null) mAutoHandler.removeCallbacks(task);
+        mOnKeyUpListener.onKeyUp(keycode);
+    }
+
+    public void stopAllAutoFire()
+    {
+        for (Runnable r : mAutoTasks.values()) mAutoHandler.removeCallbacks(r);
+        mAutoTasks.clear();
+    }
+
     private void setGamepadButtonKey(GamepadButton gpadBtn, Integer keycode, String label)
     {
         if (gpadBtn == null) return;
@@ -171,8 +249,8 @@ public class Gamepad
         // Set gamepad button
         gpadBtn.setForegroundText(label);
         gpadBtn.setKey(keycode);
-        gpadBtn.setOnKeyDownListener(key -> mOnKeyDownListener.onKeyDown(key));
-        gpadBtn.setOnKeyUpListener(key -> mOnKeyUpListener.onKeyUp(key));
+        gpadBtn.setOnKeyDownListener(this::emitKeyDown);
+        gpadBtn.setOnKeyUpListener(this::emitKeyUp);
     }
 
     /** Essentia: remove the on-screen controls completely ("never" mode). */
@@ -187,6 +265,7 @@ public class Gamepad
     public void showView()
     {
         if (mGamepadLayout != null) {
+            mGamepadLayout.setVisibility(android.view.View.VISIBLE);
             if (mGamepadLayout.getAlpha() == 0)
                 mGamepadLayout.setAlpha(1);
 
@@ -224,23 +303,11 @@ public class Gamepad
     }
 
     /**
-     * Essentia: physical controller buttons -> keyboard keys that RPG Maker games
-     * understand. The engine only reads these keycodes as keyboard keys, so raw
-     * gamepad keycodes (BUTTON_A...) would otherwise do nothing in game.
-     * The user can change them (ButtonMap); the defaults are:
-     *
-     *   A -> Enter (confirm)          B -> Esc (cancel / menu)
-     *   X -> Shift (RGSS "A")         Y -> A key (RGSS "X")
-     *   L1 -> Q (L)   R1 -> W (R)     L2 -> S (Y)   R2 -> D (Z)
-     *   Start -> Esc (menu)           L3 -> S      R3 -> D
-     *   Select: modifier (Select + Start = exit menu, handled by MainActivity)
-     *
-     * Returns the keyboard keycode to send, or the same keycode if it isn't a
-     * gamepad button, or -1 if the button must be swallowed.
+     * Physical controller buttons -> keyboard keys or Gahvoria actions (via ControllerMapper).
+     * Default mapping kept compatible when no custom profile is loaded.
      */
     public static int mapControllerKey(int keycode)
     {
-        // Gahvoria: fixed defaults for now; per-game remapping arrives with the new controls screen.
         switch (keycode) {
             case KeyEvent.KEYCODE_BUTTON_A:      return KeyEvent.KEYCODE_ENTER;
             case KeyEvent.KEYCODE_BUTTON_B:      return KeyEvent.KEYCODE_ESCAPE;
@@ -277,32 +344,38 @@ public class Gamepad
         )
             return false;
 
-        int keycode = mapControllerKey(evt.getKeyCode());
-
-        if (keycode < 0)
-            return true; // swallowed (e.g. Select)
+        int rawCode = evt.getKeyCode();
+        if (mMapper.handlesButton(rawCode)) {
+            if (evt.getRepeatCount() > 0) return true;
+            if (evt.getAction() == KeyEvent.ACTION_DOWN) return mMapper.dispatch(rawCode, true, mSink);
+            if (evt.getAction() == KeyEvent.ACTION_UP) return mMapper.dispatch(rawCode, false, mSink);
+            return true;
+        }
 
         if (evt.getRepeatCount() > 0)
-            return true; // the game handles held keys itself
+            return true;
 
         switch (evt.getAction())
         {
             case KeyEvent.ACTION_DOWN:
-                mOnKeyDownListener.onKeyDown(keycode);
+                emitKeyDown(rawCode);
                 break;
 
             case KeyEvent.ACTION_UP:
-                mOnKeyUpListener.onKeyUp(keycode);
+                emitKeyUp(rawCode);
                 break;
         }
 
         return true;
     }
 
-    // Analog stick -> arrow keys (Essentia)
+    // Analog stick -> arrow keys, and analog L2/R2 triggers -> mapped controller buttons (AYN Thor & Bluetooth pads)
     private static final float STICK_THRESHOLD = 0.5f;
+    private static final float TRIGGER_THRESHOLD = 0.45f;
     private int mStickX = 0; // -1 left, 0 center, 1 right
     private int mStickY = 0; // -1 up, 0 center, 1 down
+    private boolean mTrigL = false;
+    private boolean mTrigR = false;
 
     private void updateStickAxis(int oldDir, int newDir, int negKey, int posKey)
     {
@@ -329,6 +402,19 @@ public class Gamepad
         updateStickAxis(mStickY, newY, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN);
         mStickX = newX;
         mStickY = newY;
+
+        float lTrig = Math.max(evt.getAxisValue(MotionEvent.AXIS_LTRIGGER), evt.getAxisValue(MotionEvent.AXIS_BRAKE));
+        float rTrig = Math.max(evt.getAxisValue(MotionEvent.AXIS_RTRIGGER), evt.getAxisValue(MotionEvent.AXIS_GAS));
+        boolean nextL = lTrig >= TRIGGER_THRESHOLD;
+        boolean nextR = rTrig >= TRIGGER_THRESHOLD;
+        if (nextL != mTrigL) {
+            mTrigL = nextL;
+            mMapper.dispatch(KeyEvent.KEYCODE_BUTTON_L2, nextL, mSink);
+        }
+        if (nextR != mTrigR) {
+            mTrigR = nextR;
+            mMapper.dispatch(KeyEvent.KEYCODE_BUTTON_R2, nextR, mSink);
+        }
 
         return true;
     }

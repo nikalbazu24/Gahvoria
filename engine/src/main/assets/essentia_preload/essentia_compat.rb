@@ -116,6 +116,14 @@ class Thread
 end
 
 class String
+  # Implicit conversion hooks that Ruby's C API probes on arguments (e.g. File.open(path, "r")
+  # probes "r".to_int; returning 114 (0x72) sets O_CREAT and silently creates 0-byte files!).
+  ESSENTIA_SKIP_INT_METHODS = {
+    :to_int => true, :to_ary => true, :to_hash => true, :to_io => true,
+    :to_proc => true, :to_path => true, :to_regexp => true, :to_str => true,
+    :to_sym => true, :to_a => true, :to_h => true, :to_r => true, :to_c => true
+  }.freeze
+
   # Only answers when a game really calls it, so modern games are unaffected.
   # - each: Ruby 1.8 strings could be walked line by line.
   # - number methods: in Ruby 1.8, text[i] gave a number (the byte), now it gives
@@ -128,8 +136,8 @@ class String
   def method_missing(name, *args, &block)
     if name == :each
       each_line(*args, &block)
-    elsif !Thread.current[:essentia_byte_call] && Integer.method_defined?(name) &&
-          (byte = essentia_single_byte)
+    elsif !ESSENTIA_SKIP_INT_METHODS[name] && !Thread.current[:essentia_byte_call] &&
+          Integer.method_defined?(name) && (byte = essentia_single_byte)
       begin
         Thread.current[:essentia_byte_call] = true
         byte.__send__(name, *args, &block)
@@ -229,7 +237,7 @@ if RUBY_VERSION >= '2.0'
       end
     end
 
-    def self.call(klass, inner, args, block)
+    def self.call(klass, inner, *args, &block)
       mode = args[1]
       mode = args.last[:mode] if mode.nil? && args.last.is_a?(Hash)
       return klass.send(inner, *args, &block) unless writing?(mode)
@@ -248,6 +256,7 @@ if RUBY_VERSION >= '2.0'
         f.close unless (f.closed? rescue true)
       end
     end
+    singleton_class.send(:ruby2_keywords, :call) if singleton_class.respond_to?(:ruby2_keywords, true)
   end
 
   def File.singleton_method_added(name)
@@ -258,9 +267,70 @@ if RUBY_VERSION >= '2.0'
       @essentia_open_n = (@essentia_open_n || 0) + 1
       inner = :"essentia_game_open_#{@essentia_open_n}"
       singleton_class.send(:alias_method, inner, :open)
-      define_singleton_method(:open) { |*args, &block| EssentiaWritableOpen.call(self, inner, args, block) }
+      define_singleton_method(:open) { |*args, &block| EssentiaWritableOpen.call(self, inner, *args, &block) }
+      singleton_class.send(:ruby2_keywords, :open) if singleton_class.respond_to?(:ruby2_keywords, true)
     ensure
       Thread.current[:essentia_wrapping_open] = false
+    end
+  end
+
+  # ---------------------------------------------------------------------------
+  # Legacy Pokémon Essentials (Insurgence, Zeta/Omicron, Essentials v13-v17)
+  # defines IO#fgetb using IO#getc, expecting an Integer byte (0..255) like
+  # Ruby 1.8. On Ruby 3.1, IO#getc returns a 1-char String; then fgetw/fgetdw
+  # runs `b << 8`, which calls String#<<(8) (appending ASCII backspace -> 2-byte
+  # String) and crashes `a | b` with "String can't be coerced into Integer".
+  # Wrapping fgetb on IO/StringIO so a String result is converted via getbyte-style
+  # byte value fixes fgetb/fgetw/fgetdw across all legacy games without altering
+  # modern games that already return Integers.
+  module EssentiaBinaryReaderFix
+    def self.wrap_fgetb(klass)
+      return if Thread.current[:essentia_wrapping_fgetb]
+      Thread.current[:essentia_wrapping_fgetb] = true
+      begin
+        n = (klass.instance_variable_get(:@essentia_fgetb_n) || 0) + 1
+        klass.instance_variable_set(:@essentia_fgetb_n, n)
+        inner = :"essentia_game_fgetb_#{n}"
+        klass.send(:alias_method, inner, :fgetb)
+        klass.send(:define_method, :fgetb) do |*args|
+          # If the method takes no args and this IO supports getbyte, read one raw byte cleanly
+          # whenever the game's own fgetb would return a String (Ruby 1.8 getc habit).
+          if args.empty? && respond_to?(:getbyte)
+            return getbyte
+          end
+          v = __send__(inner, *args)
+          v.is_a?(String) ? v.getbyte(0) : v
+        end
+      ensure
+        Thread.current[:essentia_wrapping_fgetb] = false
+      end
+    rescue Exception
+    end
+  end
+
+  class ::IO
+    class << self
+      if method_defined?(:method_added) || private_method_defined?(:method_added)
+        alias_method :essentia_io_method_added, :method_added
+      end
+      def method_added(name)
+        essentia_io_method_added(name) if respond_to?(:essentia_io_method_added, true)
+        EssentiaBinaryReaderFix.wrap_fgetb(self) if name == :fgetb
+      end
+    end
+  end
+
+  if defined?(::StringIO)
+    class ::StringIO
+      class << self
+        if method_defined?(:method_added) || private_method_defined?(:method_added)
+          alias_method :essentia_sio_method_added, :method_added
+        end
+        def method_added(name)
+          essentia_sio_method_added(name) if respond_to?(:essentia_sio_method_added, true)
+          EssentiaBinaryReaderFix.wrap_fgetb(self) if name == :fgetb
+        end
+      end
     end
   end
 end

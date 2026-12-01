@@ -104,8 +104,10 @@ module EssentiaQuality
 
     def tick
       @frame += 1
-      wrap_call_title if SKIP && @frame <= 1
-      fast_text if FAST && (@frame % 60) == 1
+      unless ENV['ESSENTIA_PURE_RMXP'] == '1'
+        wrap_call_title if SKIP && @frame <= 1
+        fast_text if FAST && (@frame % 60) == 1
+      end
       crt if CRT && (@frame == 2 || (@frame % 120).zero?)
     end
   end

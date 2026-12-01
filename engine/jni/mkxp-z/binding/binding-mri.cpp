@@ -1276,7 +1276,7 @@ static void runRMXPScripts(BacktraceData &btData) {
 static void showExc(VALUE exc, const BacktraceData &btData) {
     VALUE bt = rb_funcall2(exc, rb_intern("backtrace"), 0, NULL);
     VALUE msg = rb_funcall2(exc, rb_intern("message"), 0, NULL);
-    VALUE bt0 = rb_ary_entry(bt, 0);
+    VALUE bt0 = RB_TYPE_P(bt, RUBY_T_ARRAY) ? rb_ary_entry(bt, 0) : Qnil;
     VALUE name = rb_class_path(rb_obj_class(exc));
     
     VALUE ds = rb_sprintf("%" PRIsVALUE ": %" PRIsVALUE " (%" PRIsVALUE ")",
@@ -1285,16 +1285,22 @@ static void showExc(VALUE exc, const BacktraceData &btData) {
 #else
     // Ruby 1.9's version of this function needs char*
     // (Essentia: the message, not the exception object)
-    RSTRING_PTR(bt0), RSTRING_PTR(msg), RSTRING_PTR(name));
+    RB_TYPE_P(bt0, RUBY_T_STRING) ? RSTRING_PTR(bt0) : "",
+    RB_TYPE_P(msg, RUBY_T_STRING) ? RSTRING_PTR(msg) : "",
+    RB_TYPE_P(name, RUBY_T_STRING) ? RSTRING_PTR(name) : "Exception");
 #endif
     /* omit "useless" last entry (from ruby:1:in `eval') */
-    for (long i = 1, btlen = RARRAY_LEN(bt) - 1; i < btlen; ++i)
-        rb_str_catf(ds, "\n\tfrom %" PRIsVALUE,
+    if (RB_TYPE_P(bt, RUBY_T_ARRAY)) {
+        for (long i = 1, btlen = RARRAY_LEN(bt) - 1; i < btlen; ++i) {
+            VALUE entry = rb_ary_entry(bt, i);
+            rb_str_catf(ds, "\n\tfrom %" PRIsVALUE,
 #if RAPI_MAJOR >= 2
-                    rb_ary_entry(bt, i));
+                        entry);
 #else
-    RSTRING_PTR(rb_ary_entry(bt, i)));
+                        RB_TYPE_P(entry, RUBY_T_STRING) ? RSTRING_PTR(entry) : "");
 #endif
+        }
+    }
     Debug() << StringValueCStr(ds);
     
     /* "file:line:in `method'" (the file may contain ':' itself, e.g.

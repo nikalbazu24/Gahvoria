@@ -216,8 +216,11 @@ int main(int argc, char *argv[])
 	SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
 	SDL_SetHint(SDL_HINT_ACCELEROMETER_AS_JOYSTICK, "0");
 
-	// Allow generate synthetic mouse events on touch
-	SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "1");
+	// Allow generate synthetic mouse events on touch (configurable per game via ESSENTIA_TOUCH_MOUSE)
+	{
+		const char *tm = getenv("ESSENTIA_TOUCH_MOUSE");
+		SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, (tm && tm[0] == '0') ? "0" : "1");
+	}
 	// Disallow generate synthetic touch events on mouse
 	SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
 

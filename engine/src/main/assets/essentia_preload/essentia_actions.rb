@@ -33,6 +33,7 @@ module EssentiaActions
       @frame += 1
       install_hooks if @frame == 2 || (@frame % 120).zero?
       poll if (@frame % 6).zero?
+    rescue Exception
     end
 
     def poll
@@ -175,11 +176,13 @@ module EssentiaActions
         [:encounter_triggered?, :pbCanEncounter?, :pbEncounterTriggered?].each do |m|
           next unless PokemonEncounters.method_defined?(m)
           raw = :"essentia_raw_#{m.to_s.delete('?')}"
-          PokemonEncounters.send(:alias_method, raw, m)
-          PokemonEncounters.send(:define_method, m) do |*args, &block|
-            return false if EssentiaActions.no_encounters
-            __send__(raw, *args, &block)
-          end
+          PokemonEncounters.send(:alias_method, raw, m) unless PokemonEncounters.method_defined?(raw)
+          PokemonEncounters.class_eval <<-RUBY, __FILE__, __LINE__ + 1
+            def #{m}(*args, &block)
+              return false if EssentiaActions.no_encounters
+              __send__(:#{raw}, *args, &block)
+            end
+          RUBY
         end
         @hooked[:enc] = true
       end
@@ -245,7 +248,8 @@ module EssentiaActions
 
     def screenshot
       return ack('shot fail') if SHOTS.empty?
-      name = File.join(SHOTS, "Essentia_#{Time.now.strftime('%Y%m%d_%H%M%S')}.png")
+      Dir.mkdir(SHOTS) unless File.directory?(SHOTS)
+      name = File.join(SHOTS, "Gahvoria_#{Time.now.strftime('%Y%m%d_%H%M%S')}.png")
       Graphics.screenshot(name)
       ack("shot #{name}")
     rescue Exception
@@ -416,8 +420,8 @@ end
 
 module Graphics
   class << self
-    alias_method :essentia_raw_frame_rate, :frame_rate
-    alias_method :essentia_raw_frame_rate=, :frame_rate=
+    alias_method :essentia_raw_frame_rate, :frame_rate unless method_defined?(:essentia_raw_frame_rate)
+    alias_method :essentia_raw_frame_rate=, :frame_rate= unless method_defined?(:essentia_raw_frame_rate=)
 
     # The game sees its normal frame rate; turbo multiplies the real one.
     def frame_rate
@@ -425,11 +429,13 @@ module Graphics
     end
 
     def frame_rate=(value)
-      EssentiaActions.base_rate = value
-      self.essentia_raw_frame_rate = value * EssentiaActions.speed
+      v = value.to_i
+      v = 40 if v <= 0
+      EssentiaActions.base_rate = v
+      self.essentia_raw_frame_rate = v * EssentiaActions.speed
     end
 
-    alias_method :essentia_actions_original_update, :update
+    alias_method :essentia_actions_original_update, :update unless method_defined?(:essentia_actions_original_update)
     def update(*args)
       essentia_actions_original_update(*args)
       EssentiaActions.tick
@@ -439,7 +445,7 @@ end
 
 module System
   class << self
-    if method_defined?(:uptime)
+    if method_defined?(:uptime) && !method_defined?(:essentia_raw_uptime)
       alias_method :essentia_raw_uptime, :uptime
       def uptime
         EssentiaActions.virtual_time(essentia_raw_uptime)

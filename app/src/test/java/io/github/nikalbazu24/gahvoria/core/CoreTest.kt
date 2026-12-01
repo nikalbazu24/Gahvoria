@@ -389,19 +389,6 @@ class CoreTest {
         assertEquals(1, SaveBackup.readFolder(a).size)
     }
 
-    @Test fun theStoreCatalogOnlyKeepsSecurePagesAndFilters() {
-        val json = File("app/src/main/assets/store.json").takeIf { it.exists() }?.readText()
-            ?: File("../app/src/main/assets/store.json").readText()
-        val all = StoreCatalog.parse(json)
-        assertTrue(all.size >= 8)
-        assertTrue(all.all { it.page.startsWith("https://") && !it.tested })
-        assertEquals(1, StoreCatalog.parse("{\"games\":[{\"title\":\"A\",\"page\":\"https://x.y\"},{\"title\":\"B\",\"page\":\"http://x.y\"}]}").size)
-        assertTrue(StoreCatalog.filter(all, "all", false, "Pokémon Insurgence").isNotEmpty())
-        assertTrue(StoreCatalog.filter(all, "en", false, "").all { it.lang == "en" })
-        assertTrue(StoreCatalog.filter(all, "all", true, "").isEmpty())
-        assertEquals("Insurgence", StoreCatalog.filter(all, "all", false, "insurgence").first().title)
-    }
-
     @Test fun aZipIsInstalledOnlyAsAGameAndNeverEscapes() {
         fun zip(vararg e: Pair<String, String>): ByteArray {
             val b = java.io.ByteArrayOutputStream()
@@ -464,19 +451,6 @@ class CoreTest {
         assertTrue(packed.any { it.title.contains("comprimido") })
     }
 
-    @Test fun storeVersionsCompareByNumberNotByText() {
-        assertTrue(StoreCatalog.isNewer("1.10", "1.9"))
-        assertTrue(StoreCatalog.isNewer("v2.0", "1.5.3"))
-        assertFalse(StoreCatalog.isNewer("1.2", "1.2.0"))
-        assertFalse(StoreCatalog.isNewer("1.2", "1.3"))
-        assertFalse(StoreCatalog.isNewer("", "1.0"))
-        assertFalse(StoreCatalog.isNewer("2.0", ""))
-        val list = StoreCatalog.parse("""{"games":[{"title":"Mi Juego","page":"https://x.dev","aliases":["Mi Juego Remake"],"version":" 1.3 "}]}""")
-        assertEquals("1.3", list[0].version)
-        assertTrue(StoreCatalog.match(list, "mi juego remake") != null)
-        assertNull(StoreCatalog.match(list, "Otro"))
-    }
-
     @Test fun theErrorHistoryKeepsTheLatestAndSkipsRepeats() {
         val log = CreatorLog(Files.createTempDirectory("clog").toFile(), keep = 3)
         val key = log.key("/juegos/Mi Juego", "Mi Juego")
@@ -504,7 +478,6 @@ class CoreTest {
         assertFalse(bare.contains("Datos del juego") || bare.contains("Último informe"))
         val full = CreatorText.request(0, "Se cierra", sum, "boom")
         assertTrue(full.contains("Datos del juego") && full.contains("Último informe") && full.contains("boom"))
-        assertTrue(CreatorText.proposal("A", "https://a", "Español", "yo", "x").contains("Detectado por Gahvoria: x"))
     }
 
     @Test fun updateChannelsPointToTheirOwnFolder() {
@@ -558,24 +531,6 @@ class CoreTest {
             assertTrue("falta ic_fg_${p.id}", File("src/main/res/drawable/ic_fg_${p.id}.xml").exists())
             assertTrue("falta ic_launcher_${p.id}", File("src/main/res/mipmap-anydpi-v26/ic_launcher_${p.id}.xml").exists())
         }
-    }
-
-    @Test fun storeImageFromPageMetadata() {
-        val html = """<head><meta property="og:title" content="x"><meta content="/img/portada.png?a=1&amp;b=2" property="og:image"></head>"""
-        assertEquals("https://sitio.com/img/portada.png?a=1&b=2", StoreImages.ogImage(html, "https://sitio.com/juego/"))
-        assertEquals("https://cdn.com/t.jpg", StoreImages.ogImage("""<meta name='twitter:image' content='https://cdn.com/t.jpg'>""", "https://sitio.com/"))
-        assertEquals(null, StoreImages.ogImage("""<meta property="og:image" content="http://sitio.com/a.jpg">""", "https://sitio.com/"))
-        assertEquals(null, StoreImages.ogImage("<html></html>", "https://sitio.com/"))
-        assertTrue(!StoreImages.hasUsefulImage("https://mega.nz/folder/abc"))
-        assertTrue(!StoreImages.hasUsefulImage("https://www.mediafire.com/file/x"))
-        assertTrue(StoreImages.hasUsefulImage("https://p-insurgence.com/"))
-    }
-
-    @Test fun bundledStoreParsesAndHasCreators() {
-        val games = StoreCatalog.parse(File("src/main/assets/store.json").readText())
-        assertTrue(games.size >= 12)
-        assertTrue(games.all { it.creator.isNotBlank() && it.description.isNotBlank() })
-        assertEquals(games.size, games.map { it.id }.toSet().size)
     }
 
     @Test fun depthModesAndAnglesAgree() {
@@ -646,5 +601,189 @@ class CoreTest {
         assertTrue(ErrorDiagnosis.engineClash("compile error\n%i[a]: unknown type of %string", modernEngine = false))
         assertTrue(!ErrorDiagnosis.engineClash("undefined method `foo' for nil:NilClass", modernEngine = true))
         assertTrue(!ErrorDiagnosis.engineClash("No such file or directory - Data/Animations.rxdata", modernEngine = true))
+    }
+
+    @Test fun controllerProfileEncodesBindingsAndCombosSafely() {
+        val custom = ControllerProfile.DEFAULT
+            .withBinding(GamepadButtonId.L2, BindTarget.TURBO)
+            .withBinding(GamepadButtonId.R2, BindTarget.AUTOFIRE)
+            .withCombo(ButtonCombo(GamepadButtonId.L1, GamepadButtonId.X, BindTarget.F8))
+        val restored = ControllerProfile.decode(custom.encode())
+        assertEquals(BindTarget.TURBO, restored.targetFor(GamepadButtonId.L2))
+        assertEquals(BindTarget.AUTOFIRE, restored.targetFor(GamepadButtonId.R2))
+        assertTrue(restored.combos.any { it.first == GamepadButtonId.L1 && it.second == GamepadButtonId.X && it.target == BindTarget.F8 })
+        // Duplicate combo pair replaces previous entry rather than stacking duplicates
+        val replaced = restored.withCombo(ButtonCombo(GamepadButtonId.X, GamepadButtonId.L1, BindTarget.F9))
+        assertEquals(1, replaced.combos.count { setOf(it.first, it.second) == setOf(GamepadButtonId.L1, GamepadButtonId.X) })
+        assertEquals(BindTarget.F9, replaced.combos.first { setOf(it.first, it.second) == setOf(GamepadButtonId.L1, GamepadButtonId.X) }.target)
+        // Garbage input falls back cleanly to defaults, while explicit empty combo list stays empty
+        assertEquals(ControllerProfile.DEFAULT, ControllerProfile.decode("broken|c:invalid+foo=bar"))
+        assertTrue(ControllerProfile.decode(ControllerProfile(combos = emptyList()).encode()).combos.isEmpty())
+    }
+
+    @Test fun gameUpdaterReplacesGameFilesWhileProtectingSaves() {
+        val dest = folder("Game.ini", "Data/Scripts.rxdata", "Game.rxdata", "Save2.rxdata", "LastSave.dat", "Screenshots/cap.png")
+        File(dest, "Game.ini").writeText("old-ini")
+        File(dest, "Game.rxdata").writeText("player-save-data")
+        File(dest, "Save2.rxdata").writeText("second-slot")
+        File(dest, "LastSave.dat").writeText("2\nfalse")
+
+        val zipBytes = java.io.ByteArrayOutputStream().apply {
+            java.util.zip.ZipOutputStream(this).use { z ->
+                fun put(name: String, body: String) {
+                    z.putNextEntry(java.util.zip.ZipEntry(name))
+                    z.write(body.toByteArray())
+                    z.closeEntry()
+                }
+                put("GameV2/Game.ini", "new-ini-v2")
+                put("GameV2/Data/Scripts.rxdata", "new-scripts")
+                put("GameV2/Game.rxdata", "accidental-author-save")
+                put("GameV2/LastSave.dat", "author-lastsave")
+            }
+        }.toByteArray()
+
+        val plan = ZipInstaller.plan(ZipInstaller.listNames(zipBytes.inputStream()))!!
+        val res = GameUpdater.apply(ZipSource { zipBytes.inputStream() }, plan, dest)
+        assertEquals(2, res.updatedFiles)
+        assertEquals(2, res.preservedFiles)
+        assertEquals("new-ini-v2", File(dest, "Game.ini").readText())
+        assertEquals("new-scripts", File(dest, "Data/Scripts.rxdata").readText())
+        assertEquals("player-save-data", File(dest, "Game.rxdata").readText())
+        assertEquals("second-slot", File(dest, "Save2.rxdata").readText())
+        assertEquals("2\nfalse", File(dest, "LastSave.dat").readText())
+        assertTrue(File(dest, "Screenshots/cap.png").isFile)
+    }
+
+    @Test fun coverCropClampsEncodesAndComputesDestRect() {
+        val c = CoverCrop(zoom = 9.0f, offsetX = -2.0f, offsetY = 0.25f, bgArgb = 0xFF2A193DL)
+        val decoded = CoverCrop.decode(c.encode())
+        assertEquals(CoverCrop.MAX_ZOOM, decoded.zoom, 0.01f)
+        assertEquals(-0.5f, decoded.offsetX, 0.01f)
+        assertEquals(0.25f, decoded.offsetY, 0.01f)
+        assertEquals(0xFF2A193DL, decoded.bgArgb)
+
+        val rect = CoverCrop.destRect(1200, 800, 600, 800, CoverCrop(zoom = 1f, offsetX = 0f, offsetY = 0f))
+        assertEquals(1200, rect.width)
+        assertEquals(800, rect.height)
+        assertEquals(-300, rect.left)
+        assertEquals(0, rect.top)
+    }
+
+    @Test fun emulatorSavesDiscoversKirinNaviaAndJoiPlayFolders() {
+        val root = Files.createTempDirectory("storage").toFile()
+        File(root, "Kirin/saves/Pokemon Anil/Game.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+        File(root, "NaviaXP/saves/Pokemon Anil/Save1.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+        File(root, "NaviaXP/saves/Pokemon Anil/Save2.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+        File(root, "JoiPlay/games/OtherGame/Game.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+
+        val found = EmulatorSaves.discover(root, "Pokémon Añil", "Pokemon_Anil")
+        assertEquals(2, found.size)
+        assertEquals("Navia XP", found[0].emulator)
+        assertEquals(2, found[0].saveCount)
+        assertEquals("Kirin", found[1].emulator)
+        assertEquals(1, found[1].saveCount)
+    }
+
+    @Test fun gameCompatRoundTripsAndRespectsPureRmxpDefault() {
+        val c = GameCompat(
+            orientation = GameCompat.ORIENT_PORTRAIT,
+            diagonal = true,
+            haptics = false,
+            touchMouse = false,
+            pathCache = false,
+            idleGc = false,
+            pureRmxp = true,
+            textPatch = true,
+            adrenoSafe = true,
+            showFps = true,
+        )
+        assertEquals(c, GameCompat.decode(c.encode()))
+        assertTrue(GameCompat.decode("", defaultPureRmxp = true).pureRmxp)
+        assertFalse(GameCompat.decode("", defaultPureRmxp = false).pureRmxp)
+    }
+
+    @Test fun gameUpdateNotifierDetectsNewerLocalArchivesOnly() {
+        val root = Files.createTempDirectory("updates").toFile()
+        val downloads = File(root, "Download").apply { mkdirs() }
+        File(downloads, "Pokemon_Iberia_v2.1.zip").writeText("zip")
+        File(downloads, "Pokemon_Iberia_v2.10.7z").writeText("7z")
+        File(downloads, "Pokemon_Opalo_1.5.rar").writeText("rar")
+        File(downloads, "unrelated_2025.zip").writeText("zip")
+
+        val games = listOf(
+            GameVersionRef("/games/Iberia", "Pokémon Iberia", "2.0"),
+            GameVersionRef("/games/Opalo", "Pokémon Ópalo", "2.0"),
+        )
+        val notices = GameUpdateNotifier.scanLocalArchives(games, listOf(downloads))
+        assertEquals(1, notices.size)
+        assertEquals("Pokémon Iberia", notices[0].gameTitle)
+        assertEquals("2.10", notices[0].availableVersion)
+        assertEquals(UpdateSource.LOCAL_ARCHIVE, notices[0].source)
+        assertTrue(GameUpdateNotifier.isNewer("2.10", "2.2"))
+        assertTrue(GameUpdateNotifier.isNewer("1.4b", "1.4a"))
+        assertFalse(GameUpdateNotifier.isNewer("1.5", "2.0"))
+    }
+
+    @Test fun gameUpdateNotifierNormalizesAndParsesOfficialReleaseUrls() {
+        assertEquals(
+            "https://api.github.com/repos/owner/my-game/releases/latest",
+            GameUpdateNotifier.normalizeCheckUrl("https://github.com/owner/my-game"),
+        )
+        assertEquals(
+            "https://api.github.com/repos/owner/my-game/releases/latest",
+            GameUpdateNotifier.normalizeCheckUrl("https://github.com/owner/my-game/releases"),
+        )
+        assertNull(GameUpdateNotifier.normalizeCheckUrl("http://insecure.example.com/ver.txt"))
+
+        val ghJson = """{"tag_name":"v3.2.1","html_url":"https://github.com/owner/my-game/releases/tag/v3.2.1"}"""
+        val parsedGh = GameUpdateNotifier.parseRemoteVersion(ghJson)
+        assertEquals("3.2.1", parsedGh?.first)
+        assertEquals("https://github.com/owner/my-game/releases/tag/v3.2.1", parsedGh?.second)
+
+        assertEquals("1.8.4", GameUpdateNotifier.parseRemoteVersion("""GAME_VERSION = "1.8.4"""" )?.first)
+        assertEquals("4.0", GameUpdateNotifier.parseRemoteVersion("v4.0\n")?.first)
+    }
+
+    @Test fun gameInspectorDiscoverFindsGamesByFolderNameAndExe() {
+        val base = Files.createTempDirectory("discover").toFile()
+
+        // Direct game folder: honors the folder name rather than generic Game.ini title
+        val direct = File(base, "Pokemon Iberia").apply { mkdirs() }
+        File(direct, "Game.exe").writeText("exe")
+        File(direct, "Game.ini").writeText("[Game]\nTitle=RPGXP\n")
+        val directFound = GameInspector.discover(direct)
+        assertEquals(1, directFound.size)
+        assertEquals(direct.absolutePath, directFound[0].dir.absolutePath)
+        assertEquals("Pokemon Iberia", directFound[0].title)
+        assertEquals(EngineKind.RPG_MAKER_XP, directFound[0].inspection.kind)
+
+        // Single nested game folder: descends into version subfolder and keeps outer folder name
+        val outer = File(base, "Pokemon Opalo").apply { mkdirs() }
+        val inner = File(outer, "v2.1").apply { mkdirs() }
+        File(inner, "Game.exe").writeText("exe")
+        File(inner, "Game.ini").writeText("[Game]\nTitle=Opalo\n")
+        val nestedFound = GameInspector.discover(outer)
+        assertEquals(1, nestedFound.size)
+        assertEquals(inner.absolutePath, nestedFound[0].dir.absolutePath)
+        assertEquals("Pokemon Opalo", nestedFound[0].title)
+
+        // Container folder with multiple games including generic leaf ("Game") and version leaf
+        val container = File(base, "Juegos").apply { mkdirs() }
+        val anilLeaf = File(container, "Pokemon Anil/Game").apply { mkdirs() }
+        File(anilLeaf, "Game.exe").writeText("exe")
+        File(anilLeaf, "Data").mkdirs()
+        File(anilLeaf, "Data/Scripts.rxdata").writeText("rx")
+        val zLeaf = File(container, "Pokemon Z/v1.0").apply { mkdirs() }
+        File(zLeaf, "Game.rgssad").writeText("rgss")
+        val multiFound = GameInspector.discover(container)
+        assertEquals(2, multiFound.size)
+        assertEquals(listOf("Pokemon Anil", "Pokemon Z"), multiFound.map { it.title })
+        assertEquals(anilLeaf.absolutePath, multiFound[0].dir.absolutePath)
+        assertEquals(zLeaf.absolutePath, multiFound[1].dir.absolutePath)
+
+        // Non-game folder returns empty list
+        val empty = File(base, "Fotos").apply { mkdirs() }
+        File(empty, "vacaciones.jpg").writeText("jpg")
+        assertTrue(GameInspector.discover(empty).isEmpty())
     }
 }

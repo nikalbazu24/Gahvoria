@@ -21,6 +21,7 @@
 
 #include "bitmap.h"
 
+#include <cstdlib>
 #include <SDL.h>
 #include <SDL_image.h>
 #include <SDL_ttf.h>
@@ -1605,7 +1606,14 @@ void Bitmap::drawText(const IntRect &rect, const char *str, int align)
         cacheKey = head;
         cacheKey += str;
     }
-    SDL_Surface *cachedSurf = textCache.get(cacheKey);
+    static int noTextCacheEnv = -1;
+    if (noTextCacheEnv < 0)
+    {
+        const char *ntc = getenv("ESSENTIA_NO_TEXT_CACHE");
+        noTextCacheEnv = (ntc && ntc[0] == '1') ? 1 : 0;
+    }
+
+    SDL_Surface *cachedSurf = noTextCacheEnv ? NULL : textCache.get(cacheKey);
     int rawTxtSurfH;
     bool ownSurf = false;
     
@@ -1656,7 +1664,7 @@ void Bitmap::drawText(const IntRect &rect, const char *str, int align)
         TTF_SetFontOutline(font, 0);
     }
     txtSurf->userdata = (void*) (intptr_t) rawTxtSurfH;
-    ownSurf = !textCache.put(cacheKey, txtSurf);
+    ownSurf = noTextCacheEnv ? true : !textCache.put(cacheKey, txtSurf);
     }
     
     int alignX = rect.x;

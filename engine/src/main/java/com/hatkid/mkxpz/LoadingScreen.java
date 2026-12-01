@@ -42,6 +42,9 @@ final class LoadingScreen extends FrameLayout
 
         /** The game drew its first frame. */
         void loaded(long[] times, long totalMs);
+
+        /** Short live diagnostic line shown only if loading slows down or stalls. */
+        String diagStatus();
     }
 
     private enum State { LOAD, SLOW, STUCK }
@@ -58,6 +61,7 @@ final class LoadingScreen extends FrameLayout
     private final long started;
     private final long[] times = new long[3];
     private int phase = 0;
+    private String rawPhase = "inicio";
     private long phaseStarted;
     private long lastChange;
     private long waitFrom;
@@ -185,18 +189,24 @@ final class LoadingScreen extends FrameLayout
 
     // ------------------------------------------------------------ from the engine (UI thread)
 
-    /** The engine entered a step: "files", "scripts" or "start". Steps only move forward. */
+    /** The engine entered a step: "files", "engine", "scripts", "start", "preloads" or "game_scripts". */
     void setPhase(String name)
     {
-        int i = "files".equals(name) ? 0 : "scripts".equals(name) ? 1 : "start".equals(name) ? 2 : -1;
-        if (finished || i <= phase) return;
+        if (finished || name == null) return;
+        rawPhase = name;
+        int i = ("files".equals(name) || "engine".equals(name)) ? 0
+            : "scripts".equals(name) ? 1
+            : ("start".equals(name) || "preloads".equals(name) || "game_scripts".equals(name)) ? 2
+            : -1;
         long now = SystemClock.elapsedRealtime();
-        times[phase] = now - phaseStarted;
-        for (int k = phase + 1; k < i; k++) times[k] = 0;
-        phase = i;
-        phaseStarted = now;
         lastChange = now;
         waitFrom = 0;
+        if (i > phase) {
+            times[phase] = now - phaseStarted;
+            for (int k = phase + 1; k < i; k++) times[k] = 0;
+            phase = i;
+            phaseStarted = now;
+        }
         refresh();
     }
 
@@ -292,6 +302,13 @@ final class LoadingScreen extends FrameLayout
             badge(look.accent, "Parece pegado");
             message.setText(bold("No avanza hace ", stallText(stall), " en " + where + ". Puedes seguir esperando o salir."));
         }
+        if (stall >= 8_000) {
+            String diag = host.diagStatus();
+            trace.setText("Etapa: " + rawPhase + (diag == null || diag.isEmpty() ? "" : " · " + diag));
+            trace.setVisibility(VISIBLE);
+        } else {
+            trace.setVisibility(GONE);
+        }
         if (s != shown) {
             shown = s;
             buildActions(s);
@@ -382,7 +399,7 @@ final class LoadingScreen extends FrameLayout
         return b;
     }
 
-    // ------------------------------------------------------------ the cartridge, as in the app's logo
+    // ------------------------------------------------------------ the Prism G emblem, matching the app's logo
 
     private static final class Cartridge extends View
     {
@@ -396,11 +413,13 @@ final class LoadingScreen extends FrameLayout
             this.look = look;
         }
 
-        private void poly(Canvas c, float k, float... p)
+        private void poly(Canvas c, float s, float cx, float cy, float... p)
         {
             path.reset();
-            path.moveTo(p[0] * k, p[1] * k);
-            for (int i = 2; i < p.length; i += 2) path.lineTo(p[i] * k, p[i + 1] * k);
+            path.moveTo((p[0] - 54f) * s + cx, (p[1] - 54f) * s + cy);
+            for (int i = 2; i < p.length; i += 2) {
+                path.lineTo((p[i] - 54f) * s + cx, (p[i + 1] - 54f) * s + cy);
+            }
             path.close();
             c.drawPath(path, paint);
         }
@@ -408,19 +427,29 @@ final class LoadingScreen extends FrameLayout
         @Override
         protected void onDraw(Canvas c)
         {
-            float k = Math.min(getWidth(), getHeight()) / 100f;
+            float w = getWidth();
+            float h = getHeight();
+            float k = Math.min(w, h) / 108f;
+            float s = 1.5f * k;
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+
             paint.setStyle(Paint.Style.FILL);
-            paint.setShader(new LinearGradient(0, 0, 0, 100 * k, new int[]{look.accent, look.accent2, look.accent3}, null, Shader.TileMode.CLAMP));
-            poly(c, k, 30, 6, 70, 6, 84, 20, 84, 90, 78, 96, 22, 96, 16, 90, 16, 20);
+            paint.setShader(new LinearGradient(0, 0, w, h,
+                    new int[]{look.accent, look.accent2, look.accent3}, null, Shader.TileMode.CLAMP));
+            poly(c, s, cx, cy,
+                    78.5f, 36.0f, 68.0f, 25.5f, 40.0f, 25.5f, 25.5f, 40.0f,
+                    25.5f, 68.0f, 40.0f, 82.5f, 68.0f, 82.5f, 82.5f, 68.0f,
+                    82.5f, 51.0f, 60.5f, 51.0f, 60.5f, 61.0f, 71.5f, 61.0f,
+                    71.5f, 64.5f, 63.5f, 72.0f, 44.5f, 72.0f, 36.0f, 63.5f,
+                    36.0f, 44.5f, 44.5f, 36.0f, 63.5f, 36.0f, 70.5f, 43.0f);
+
             paint.setShader(null);
-            paint.setColor(look.bg);
-            c.drawRoundRect(new RectF(25 * k, 20 * k, 75 * k, 58 * k), 5 * k, 5 * k, paint);
+            paint.setColor(0x3DFFFFFF);
+            poly(c, s, cx, cy, 40.0f, 25.5f, 68.0f, 25.5f, 63.5f, 36.0f, 44.5f, 36.0f);
+
             paint.setColor(look.accent);
-            poly(c, k, 50, 25, 62, 39, 50, 53, 38, 39);
-            paint.setColor(0x8CFFFFFF);
-            poly(c, k, 50, 25, 62, 39, 50, 41);
-            paint.setColor(look.bg);
-            for (float x : new float[]{31, 42, 53, 64}) c.drawRoundRect(new RectF(x * k, 74 * k, (x + 4) * k, 90 * k), 2 * k, 2 * k, paint);
+            poly(c, s, cx, cy, 43.5f, 46.0f, 57.5f, 54.0f, 43.5f, 62.0f, 46.5f, 54.0f);
         }
     }
 }

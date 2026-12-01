@@ -110,14 +110,39 @@ object Launcher {
         while (gameRunning(a) && System.currentTimeMillis() < end) Thread.sleep(80)
     }
 
+    /** Clears the compiled script cache for [game] so it is regenerated cleanly on next start. */
+    fun clearCache(a: Activity, game: Game): Boolean = GameActivity.clearGameCache(a, File(game.path))
+
+    /** Pins a home-screen launcher shortcut that opens [game] directly through LaunchActivity. */
+    fun pinToHome(a: Activity, game: Game, cover: android.graphics.Bitmap?): Boolean {
+        if (!androidx.core.content.pm.ShortcutManagerCompat.isRequestPinShortcutSupported(a)) return false
+        val launch = android.content.Intent(a, io.github.nikalbazu24.gahvoria.LaunchActivity::class.java)
+            .setAction(android.content.Intent.ACTION_VIEW)
+            .putExtra("path", game.path)
+        val icon = if (cover != null) {
+            androidx.core.graphics.drawable.IconCompat.createWithBitmap(cover)
+        } else {
+            androidx.core.graphics.drawable.IconCompat.createWithResource(a, io.github.nikalbazu24.gahvoria.R.mipmap.ic_launcher)
+        }
+        val id = "game-" + game.path.hashCode().toUInt().toString(16)
+        val info = androidx.core.content.pm.ShortcutInfoCompat.Builder(a, id)
+            .setShortLabel(game.title.take(24).ifBlank { "Gahvoria" })
+            .setLongLabel(game.title.ifBlank { "Gahvoria" })
+            .setIcon(icon)
+            .setIntent(launch)
+            .build()
+        return androidx.core.content.pm.ShortcutManagerCompat.requestPinShortcut(a, info, null)
+    }
+
     /** Opens the game; [override] forces one engine (the automatic retry). Returns the engine it started with. */
     fun play(a: Activity, game: Game, override: String? = null): String {
         val dir = File(game.path)
         val saves = saveDir(game)
         val engine = override ?: engineFor(a, game)
-        Settings(a).setLastEngine(game.path, engine)
-        val cover = Covers(a) { false }.bestFile(game)?.absolutePath.orEmpty()
         val st = Settings(a)
+        st.setLastEngine(game.path, engine)
+        val cover = Covers(a) { false }.bestFile(game)?.absolutePath.orEmpty()
+        val compat = io.github.nikalbazu24.gahvoria.core.GameCompat.decode(st.compat(game.path), defaultPureRmxp = !game.essentials)
         val intent = GameActivity.intent(a, dir, game.title, saves, engine,
             when (st.screen(game.path)) {
                 "wide" -> GameActivity.SCREEN_WIDE_FULL
@@ -129,6 +154,17 @@ object Launcher {
             .putExtra(GameActivity.EXTRA_COVER, cover)
             .putExtra(GameActivity.EXTRA_FILTER, if (st.retro(game.path)) "crt" else "")
             .putExtra(GameActivity.EXTRA_TILT, st.tilt(game.path))
+            .putExtra(GameActivity.EXTRA_CONTROLLER_MAP, st.effectiveController(game.path))
+            .putExtra(GameActivity.EXTRA_ORIENTATION, compat.orientation)
+            .putExtra(GameActivity.EXTRA_DIAGONAL, compat.diagonal)
+            .putExtra(GameActivity.EXTRA_HAPTICS, compat.haptics)
+            .putExtra(GameActivity.EXTRA_TOUCH_MOUSE, compat.touchMouse)
+            .putExtra(GameActivity.EXTRA_PATH_CACHE, compat.pathCache)
+            .putExtra(GameActivity.EXTRA_IDLE_GC, compat.idleGc)
+            .putExtra(GameActivity.EXTRA_PURE_RMXP, compat.pureRmxp)
+            .putExtra(GameActivity.EXTRA_TEXT_PATCH, compat.textPatch)
+            .putExtra(GameActivity.EXTRA_ADRENO_SAFE, compat.adrenoSafe)
+            .putExtra(GameActivity.EXTRA_SHOW_FPS, compat.showFps)
         // Translation runs only when it is on in Ajustes AND for this game, and DeepL only with a key.
         if (st.translateOn && st.translateGame(game.path) && (st.translateProvider != "deepl" || st.deeplKey.isNotEmpty())) {
             intent.putExtra(GameActivity.EXTRA_TR_DIR, Translations.dirFor(a, game).absolutePath)

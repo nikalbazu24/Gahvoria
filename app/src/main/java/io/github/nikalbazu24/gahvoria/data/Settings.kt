@@ -104,9 +104,49 @@ class Settings(context: Context) {
     fun tilt(path: String): Int = Depth.clamp(prefs.getInt("tilt:$path", 0))
     fun setTilt(path: String, deg: Int) = prefs.edit().apply { if (deg <= 0) remove("tilt:$path") else putInt("tilt:$path", Depth.clamp(deg)) }.apply()
 
-    /** Everything kept about one game (touch layout, translation, screen, engine memory) when it is deleted. */
+    /** Library layout: "showcase" (cartridge carousel) or "grid" (multi-column cards). */
+    var libraryView: String
+        get() = prefs.getString("library_view", "showcase")?.takeIf { it == "showcase" || it == "grid" } ?: "showcase"
+        set(v) = prefs.edit().putString("library_view", v).apply()
+
+    /** Global physical controller profile (see core/ControllerMap), or "" for default. */
+    var controllerGlobal: String
+        get() = prefs.getString("ctrl_global", "") ?: ""
+        set(v) = prefs.edit().apply { if (v.isEmpty()) remove("ctrl_global") else putString("ctrl_global", v) }.apply()
+
+    /** Per-game controller profile override ("" = inherit global). */
+    fun controllerGame(path: String): String = prefs.getString("ctrl:$path", "") ?: ""
+    fun setControllerGame(path: String, spec: String) =
+        prefs.edit().apply { if (spec.isEmpty()) remove("ctrl:$path") else putString("ctrl:$path", spec) }.apply()
+
+    /** Effective controller profile for a game (game override if set, otherwise global). */
+    fun effectiveController(path: String): String = controllerGame(path).ifEmpty { controllerGlobal }
+
+    /** Per-game gameplay/compatibility flags (see core/GameCompat). */
+    fun compat(path: String): String = prefs.getString("compat:$path", "") ?: ""
+    fun setCompat(path: String, spec: String) =
+        prefs.edit().apply { if (spec.isEmpty()) remove("compat:$path") else putString("compat:$path", spec) }.apply()
+
+    /** Last crop framing chosen in the cover editor for a game. */
+    fun coverCrop(path: String): String = prefs.getString("cover_crop:$path", "") ?: ""
+    fun setCoverCrop(path: String, spec: String) =
+        prefs.edit().apply { if (spec.isEmpty()) remove("cover_crop:$path") else putString("cover_crop:$path", spec) }.apply()
+
+    /** Optional user/creator-supplied official release/version URL for checking updates of a single game. */
+    fun gameUpdateUrl(path: String): String = prefs.getString("update_url:$path", "") ?: ""
+    fun setGameUpdateUrl(path: String, url: String) {
+        val clean = url.trim()
+        prefs.edit().apply { if (clean.isEmpty()) remove("update_url:$path") else putString("update_url:$path", clean) }.apply()
+    }
+
+    /** IDs of game/app update notifications already viewed by the player in the notification bell panel. */
+    var seenNotices: Set<String>
+        get() = prefs.getStringSet("seen_notices", emptySet())?.toSet() ?: emptySet()
+        set(v) = prefs.edit().putStringSet("seen_notices", v).apply()
+
+    /** Everything kept about one game (touch layout, controller, compat, translation, screen, engine memory) when it is deleted. */
     fun forgetGame(path: String) = prefs.edit().apply {
-        for (k in listOf("pad", "tr_game", "wide", "screen", "retro", "tilt", "engine_last", "engine_ok", "engine_retry", "mine")) remove("$k:$path")
+        for (k in listOf("pad", "ctrl", "compat", "cover_crop", "update_url", "tr_game", "wide", "screen", "retro", "tilt", "engine_last", "engine_ok", "engine_retry", "mine")) remove("$k:$path")
     }.apply()
 
     /** The introduction was finished or skipped once. */

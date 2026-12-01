@@ -166,11 +166,42 @@ module EssentiaGames
 
     def tick
       @frame += 1
+      idle_gc_tick if RUBY_VERSION < '1.9' && ENV['ESSENTIA_IDLE_GC'] == '1'
       return unless @frame <= 2 || (@frame % 60).zero?
-      fix_default_size
-      tame_resizer
+      unless ENV['ESSENTIA_PURE_RMXP'] == '1'
+        fix_default_size
+        tame_resizer
+        tame_version_check
+      end
       keep_snapshot
-      tame_version_check
+    end
+
+    # Free memory quietly while the player stands still on Ruby 1.8, reducing multi-second GC pauses on map changes.
+    def idle_gc_tick
+      @idle_frames ||= 0
+      @last_gc_at ||= Time.now
+      busy = false
+      if defined?(Input)
+        busy = true if (Input.dir4 != 0 rescue false)
+        busy = true if (Input.press?(Input::C) || Input.press?(Input::B) rescue false)
+      end
+      if !busy && defined?($game_player) && $game_player
+        busy = true if ($game_player.moving? rescue false)
+      end
+      if !busy && defined?($game_temp) && $game_temp
+        busy = true if (($game_temp.in_battle || $game_temp.message_window_showing || $game_temp.player_transferring) rescue false)
+      end
+      if busy
+        @idle_frames = 0
+      else
+        @idle_frames += 1
+        if @idle_frames >= 180 && (Time.now - @last_gc_at) >= 20
+          @idle_frames = 0
+          @last_gc_at = Time.now
+          GC.start
+        end
+      end
+    rescue Exception
     end
   end
 end
@@ -282,5 +313,306 @@ module Essentia
     rest
   rescue Exception
     nil
+  end
+end
+
+# ---------------------------------------------------------------------------
+# Windows-style paths on Android/Linux (both Ruby 1.8 and Ruby 3.1):
+# Many RPG Maker / Essentials scripts call Ruby's File.exist? / File.open /
+# File.read / Dir.entries with backslashes ("Graphics\\Pictures\\icon.png")
+# or Windows case mismatches ("Data/Custom.TXT" when disk has "Data/custom.txt").
+# Fast path has zero overhead when the exact path already exists.
+module EssentiaPaths
+  @dir_cache = {}
+  @cache_count = 0
+
+  SYSTEM_PREFIXES = ['/system/', '/proc/', '/dev/', '/sys/', '/vendor/', '/apex/'].freeze
+
+  def self.slash(p)
+    return p unless p.is_a?(String)
+    p.index('\\') ? p.tr('\\', '/') : p
+  end
+
+  def self.dir_map(dir)
+    if @cache_count > 4096
+      @dir_cache.clear
+      @cache_count = 0
+    end
+    cached = @dir_cache[dir]
+    return cached == false ? nil : cached unless cached.nil?
+    unless File.essentia_raw_directory?(dir)
+      @dir_cache[dir] = false
+      @cache_count += 1
+      return nil
+    end
+    map = {}
+    Dir.essentia_raw_entries(dir).each do |e|
+      next if e == '.' || e == '..'
+      low = e.downcase
+      map[low] = e unless map.key?(low)
+    end
+    @dir_cache[dir] = map
+    @cache_count += 1
+    map
+  rescue Exception
+    nil
+  end
+
+  def self.invalidate(path)
+    return unless path.is_a?(String)
+    dir = File.dirname(slash(path))
+    @dir_cache.delete(dir)
+  rescue Exception
+  end
+
+  # Resolves backslashes and case-insensitive segments on Linux/Android.
+  # Fast path avoids walking ancestor segments whenever the parent folder already exists.
+  def self.resolve(raw, create_parent = false)
+    return raw unless raw.is_a?(String) && !raw.empty?
+    p = slash(raw)
+    return p if File.essentia_raw_exist?(p)
+    if p[0, 1] == '/'
+      SYSTEM_PREFIXES.each { |pref| return p if p[0, pref.length] == pref }
+    end
+
+    # Fast O(1) path: parent directory exists with exact casing -> single cached hash lookup
+    parent = File.dirname(p)
+    base = File.basename(p)
+    if !base.empty? && base != '.' && base != '..' && File.essentia_raw_directory?(parent)
+      map = dir_map(parent)
+      hit = map ? map[base.downcase] : nil
+      if hit
+        return parent == '.' ? hit : (parent == '/' ? "/#{hit}" : "#{parent}/#{hit}")
+      end
+      return p
+    end
+
+    parts = p.split('/')
+    return p if parts.empty?
+    if p[0, 1] == '/'
+      cur = '/'
+      start_idx = 1
+    else
+      cur = '.'
+      start_idx = 0
+    end
+    last_idx = parts.length - 1
+    idx = start_idx
+    while idx <= last_idx
+      seg = parts[idx]
+      if seg.empty? || seg == '.'
+        idx += 1
+        next
+      end
+      if seg == '..'
+        cur = cur == '.' ? '..' : File.join(cur, '..')
+        idx += 1
+        next
+      end
+      cand = cur == '.' ? seg : (cur == '/' ? "/#{seg}" : "#{cur}/#{seg}")
+      if File.essentia_raw_exist?(cand)
+        cur = cand
+      else
+        map = dir_map(cur)
+        hit = map ? map[seg.downcase] : nil
+        if hit
+          cur = cur == '.' ? hit : (cur == '/' ? "/#{hit}" : "#{cur}/#{hit}")
+        elsif create_parent && idx == last_idx
+          return cand
+        else
+          return p
+        end
+      end
+      idx += 1
+    end
+    cur
+  rescue Exception
+    slash(raw)
+  end
+
+  def self.writing_mode?(args)
+    m = args[0]
+    if m.nil? && args.last.is_a?(Hash)
+      m = args.last[:mode]
+    end
+    if m.is_a?(String)
+      return (m =~ /[wa+]/) ? true : false
+    elsif m.is_a?(Integer)
+      return (m & (File::WRONLY | File::RDWR | File::APPEND)) != 0
+    end
+    false
+  end
+end
+
+class << File
+  alias_method :essentia_raw_exist?, :exist? unless method_defined?(:essentia_raw_exist?)
+  alias_method :essentia_raw_exists?, :exists? if method_defined?(:exists?) && !method_defined?(:essentia_raw_exists?)
+  alias_method :essentia_raw_file?, :file? unless method_defined?(:essentia_raw_file?)
+  alias_method :essentia_raw_directory?, :directory? unless method_defined?(:essentia_raw_directory?)
+  alias_method :essentia_raw_open, :open unless method_defined?(:essentia_raw_open)
+  alias_method :essentia_raw_read, :read if method_defined?(:read) && !method_defined?(:essentia_raw_read)
+  alias_method :essentia_raw_binread, :binread if method_defined?(:binread) && !method_defined?(:essentia_raw_binread)
+  alias_method :essentia_raw_size, :size if method_defined?(:size) && !method_defined?(:essentia_raw_size)
+  alias_method :essentia_raw_mtime, :mtime if method_defined?(:mtime) && !method_defined?(:essentia_raw_mtime)
+  alias_method :essentia_raw_delete, :delete if method_defined?(:delete) && !method_defined?(:essentia_raw_delete)
+
+  def exist?(path)
+    return false unless path
+    return true if essentia_raw_exist?(path)
+    return false unless path.is_a?(String)
+    r = EssentiaPaths.resolve(path, false)
+    r != path && essentia_raw_exist?(r)
+  end
+  alias_method :exists?, :exist?
+
+  def file?(path)
+    return false unless path
+    return true if essentia_raw_file?(path)
+    return false unless path.is_a?(String)
+    r = EssentiaPaths.resolve(path, false)
+    r != path && essentia_raw_file?(r)
+  end
+
+  def directory?(path)
+    return false unless path
+    return true if essentia_raw_directory?(path)
+    return false unless path.is_a?(String)
+    r = EssentiaPaths.resolve(path, false)
+    r != path && essentia_raw_directory?(r)
+  end
+
+  Thread.current[:essentia_wrapping_open] = true
+  begin
+    def open(path, *args, &block)
+      writing = EssentiaPaths.writing_mode?(args)
+      if path.is_a?(String)
+        if writing
+          fixed = path.index('\\') ? EssentiaPaths.resolve(path, true) : path
+          EssentiaPaths.invalidate(fixed)
+          return essentia_raw_open(fixed, *args, &block)
+        end
+        begin
+          return essentia_raw_open(path, *args, &block)
+        rescue Errno::ENOENT
+          r = EssentiaPaths.resolve(path, false)
+          raise if r == path
+          return essentia_raw_open(r, *args, &block)
+        end
+      end
+      essentia_raw_open(path, *args, &block)
+    end
+    ruby2_keywords(:open) if respond_to?(:ruby2_keywords, true)
+  ensure
+    Thread.current[:essentia_wrapping_open] = false
+  end
+
+  if method_defined?(:essentia_raw_read)
+    def read(path, *args)
+      begin
+        return essentia_raw_read(path, *args)
+      rescue Errno::ENOENT
+        raise unless path.is_a?(String)
+        r = EssentiaPaths.resolve(path, false)
+        raise if r == path
+        return essentia_raw_read(r, *args)
+      end
+    end
+    ruby2_keywords(:read) if respond_to?(:ruby2_keywords, true)
+  end
+
+  if method_defined?(:essentia_raw_binread)
+    def binread(path, *args)
+      begin
+        return essentia_raw_binread(path, *args)
+      rescue Errno::ENOENT
+        raise unless path.is_a?(String)
+        r = EssentiaPaths.resolve(path, false)
+        raise if r == path
+        return essentia_raw_binread(r, *args)
+      end
+    end
+    ruby2_keywords(:binread) if respond_to?(:ruby2_keywords, true)
+  end
+
+  if method_defined?(:essentia_raw_size)
+    def size(path)
+      begin
+        return essentia_raw_size(path)
+      rescue Errno::ENOENT
+        raise unless path.is_a?(String)
+        r = EssentiaPaths.resolve(path, false)
+        raise if r == path
+        return essentia_raw_size(r)
+      end
+    end
+  end
+
+  if method_defined?(:essentia_raw_mtime)
+    def mtime(path)
+      begin
+        return essentia_raw_mtime(path)
+      rescue Errno::ENOENT
+        raise unless path.is_a?(String)
+        r = EssentiaPaths.resolve(path, false)
+        raise if r == path
+        return essentia_raw_mtime(r)
+      end
+    end
+  end
+
+  if method_defined?(:essentia_raw_delete)
+    def delete(*paths)
+      fixed = paths.map do |p|
+        if p.is_a?(String)
+          r = essentia_raw_exist?(p) ? p : EssentiaPaths.resolve(p, false)
+          EssentiaPaths.invalidate(r)
+          r
+        else
+          p
+        end
+      end
+      essentia_raw_delete(*fixed)
+    end
+  end
+end
+
+module FileTest
+  class << self
+    def exist?(path); File.exist?(path); end
+    alias_method :exists?, :exist?
+    def file?(path); File.file?(path); end
+    def directory?(path); File.directory?(path); end
+  end
+end
+
+class << Dir
+  alias_method :essentia_raw_entries, :entries unless method_defined?(:essentia_raw_entries)
+  alias_method :essentia_raw_glob, :glob unless method_defined?(:essentia_raw_glob)
+  alias_method :essentia_raw_mkdir, :mkdir unless method_defined?(:essentia_raw_mkdir)
+
+  def entries(path, *args)
+    begin
+      return essentia_raw_entries(path, *args)
+    rescue Errno::ENOENT
+      raise unless path.is_a?(String)
+      r = EssentiaPaths.resolve(path, false)
+      raise if r == path
+      return essentia_raw_entries(r, *args)
+    end
+  end
+  ruby2_keywords(:entries) if respond_to?(:ruby2_keywords, true)
+
+  def glob(pattern, *args, &block)
+    if pattern.is_a?(String) && pattern.index('\\')
+      pattern = pattern.tr('\\', '/')
+    end
+    essentia_raw_glob(pattern, *args, &block)
+  end
+  ruby2_keywords(:glob) if respond_to?(:ruby2_keywords, true)
+
+  def mkdir(path, *args)
+    p = path.is_a?(String) ? EssentiaPaths.slash(path) : path
+    EssentiaPaths.invalidate(p)
+    essentia_raw_mkdir(p, *args)
   end
 end

@@ -37,21 +37,24 @@ object Intro {
             Slide("Gratis o con tu clave", "Puede traducir en tu teléfono sin costo, o con tu propia clave de DeepL para mejor calidad."),
             Slide("Pantalla por juego", "En cada juego, elige panorámica completa con batallas (en pruebas), panorámica solo en el mapa, o pantalla retro."),
             Slide("Clave de DeepL comprobada", "Al guardar tu clave, Gahvoria te dice si funciona y cuánto te queda."),
-            Slide("Tienda de fan games", "Una lista con la página oficial de cada juego. Lo bajas allí y Gahvoria lo instala desde el .zip y lo agrega a tu biblioteca."),
             Slide("Motor automático", "Si un juego falla al abrir, Gahvoria lo reabre con el otro motor y recuerda el que funciona."),
         ),
         4 to listOf(
             Slide("Panel de creador", "Si haces un fan game, activa el modo creador en Ajustes: marca tu juego y mira su resumen, su historial de errores y su chequeo."),
             Slide("Chequeo antes de publicar", "Gahvoria revisa los archivos de tu juego y avisa de lo que suele fallar en Android: RTP, rutas de Windows, .dll y más."),
             Slide("Pide un ajuste", "Cuenta qué pasa y, si quieres, adjunta el último informe y los datos del juego. Lo envías tú, cuando tú decides."),
-            Slide("Versión nueva de un juego", "Si la tienda lista una versión más nueva del juego que tienes, las opciones del juego te lo avisan."),
             Slide("Canal de actualizaciones", "En Actualizar puedes elegir recibir todas las versiones o solo las estables."),
         ),
         5 to listOf(
             Slide("Más colores", "Once paletas en Ajustes → Apariencia, y el icono de Gahvoria en tu inicio cambia con ellas (se puede apagar)."),
-            Slide("Tienda con imágenes", "Cada juego muestra su imagen, su creador y su descripción, tomados de la página oficial. Hay más juegos en la lista."),
             Slide("Teclado en el juego", "Un botón ⌨ arriba a la derecha abre el teclado del teléfono para escribir nombres y códigos."),
             Slide("2D, 2.5D y 3D (experimental)", "En las opciones de cada juego puedes inclinar la imagen con perspectiva. Es un efecto sin medir en la Thor."),
+        ),
+        6 to listOf(
+            Slide("Nuevo diseño e icono Prisma G", "Interfaz a pantalla completa con vista Consola y Muro, nuevo emblema en las 11 paletas y 100 % compatible con Díptico, Daijishō y ES-DE."),
+            Slide("Mando con combos y Menú rápido", "Reasigna cada botón o crea combos de 2 botones para Turbo 1x–4x, Auto Fire, teclado, captura y Menú rápido en juego."),
+            Slide("Actualiza juegos sin perder partidas", "Aplica un .zip/.rar/.7z nuevo sobre un juego ya instalado conservando tus partidas con respaldo previo."),
+            Slide("Carátulas y compatibilidad", "Recorta carátulas, importa partidas de JoiPlay/Kirin/Navia XP y activa opciones avanzadas de motor y GPU Adreno."),
         ),
     )
 
