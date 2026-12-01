@@ -326,19 +326,25 @@ module EssentiaPaths
   @dir_cache = {}
   @cache_count = 0
 
+  SYSTEM_PREFIXES = ['/system/', '/proc/', '/dev/', '/sys/', '/vendor/', '/apex/'].freeze
+
   def self.slash(p)
     return p unless p.is_a?(String)
     p.index('\\') ? p.tr('\\', '/') : p
   end
 
   def self.dir_map(dir)
-    if @cache_count > 512
+    if @cache_count > 4096
       @dir_cache.clear
       @cache_count = 0
     end
     cached = @dir_cache[dir]
-    return cached if cached
-    return nil unless File.essentia_raw_directory?(dir)
+    return cached == false ? nil : cached unless cached.nil?
+    unless File.essentia_raw_directory?(dir)
+      @dir_cache[dir] = false
+      @cache_count += 1
+      return nil
+    end
     map = {}
     Dir.essentia_raw_entries(dir).each do |e|
       next if e == '.' || e == '..'
@@ -360,12 +366,27 @@ module EssentiaPaths
   end
 
   # Resolves backslashes and case-insensitive segments on Linux/Android.
-  # When create_parent is true (writing), resolves existing parent folders and preserves the final filename.
+  # Fast path avoids walking ancestor segments whenever the parent folder already exists.
   def self.resolve(raw, create_parent = false)
     return raw unless raw.is_a?(String) && !raw.empty?
     p = slash(raw)
     return p if File.essentia_raw_exist?(p)
-    # Absolute paths outside the game/storage aren't walked unless they had backslashes
+    if p[0, 1] == '/'
+      SYSTEM_PREFIXES.each { |pref| return p if p[0, pref.length] == pref }
+    end
+
+    # Fast O(1) path: parent directory exists with exact casing -> single cached hash lookup
+    parent = File.dirname(p)
+    base = File.basename(p)
+    if !base.empty? && base != '.' && base != '..' && File.essentia_raw_directory?(parent)
+      map = dir_map(parent)
+      hit = map ? map[base.downcase] : nil
+      if hit
+        return parent == '.' ? hit : (parent == '/' ? "/#{hit}" : "#{parent}/#{hit}")
+      end
+      return p
+    end
+
     parts = p.split('/')
     return p if parts.empty?
     if p[0, 1] == '/'
@@ -424,16 +445,16 @@ module EssentiaPaths
 end
 
 class << File
-  alias_method :essentia_raw_exist?, :exist?
-  alias_method :essentia_raw_exists?, :exists? if method_defined?(:exists?)
-  alias_method :essentia_raw_file?, :file?
-  alias_method :essentia_raw_directory?, :directory?
-  alias_method :essentia_raw_open, :open
-  alias_method :essentia_raw_read, :read if method_defined?(:read)
-  alias_method :essentia_raw_binread, :binread if method_defined?(:binread)
-  alias_method :essentia_raw_size, :size if method_defined?(:size)
-  alias_method :essentia_raw_mtime, :mtime if method_defined?(:mtime)
-  alias_method :essentia_raw_delete, :delete if method_defined?(:delete)
+  alias_method :essentia_raw_exist?, :exist? unless method_defined?(:essentia_raw_exist?)
+  alias_method :essentia_raw_exists?, :exists? if method_defined?(:exists?) && !method_defined?(:essentia_raw_exists?)
+  alias_method :essentia_raw_file?, :file? unless method_defined?(:essentia_raw_file?)
+  alias_method :essentia_raw_directory?, :directory? unless method_defined?(:essentia_raw_directory?)
+  alias_method :essentia_raw_open, :open unless method_defined?(:essentia_raw_open)
+  alias_method :essentia_raw_read, :read if method_defined?(:read) && !method_defined?(:essentia_raw_read)
+  alias_method :essentia_raw_binread, :binread if method_defined?(:binread) && !method_defined?(:essentia_raw_binread)
+  alias_method :essentia_raw_size, :size if method_defined?(:size) && !method_defined?(:essentia_raw_size)
+  alias_method :essentia_raw_mtime, :mtime if method_defined?(:mtime) && !method_defined?(:essentia_raw_mtime)
+  alias_method :essentia_raw_delete, :delete if method_defined?(:delete) && !method_defined?(:essentia_raw_delete)
 
   def exist?(path)
     return false unless path
@@ -565,9 +586,9 @@ module FileTest
 end
 
 class << Dir
-  alias_method :essentia_raw_entries, :entries
-  alias_method :essentia_raw_glob, :glob
-  alias_method :essentia_raw_mkdir, :mkdir
+  alias_method :essentia_raw_entries, :entries unless method_defined?(:essentia_raw_entries)
+  alias_method :essentia_raw_glob, :glob unless method_defined?(:essentia_raw_glob)
+  alias_method :essentia_raw_mkdir, :mkdir unless method_defined?(:essentia_raw_mkdir)
 
   def entries(path, *args)
     begin

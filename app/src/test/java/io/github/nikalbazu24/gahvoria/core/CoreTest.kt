@@ -743,4 +743,47 @@ class CoreTest {
         assertEquals("1.8.4", GameUpdateNotifier.parseRemoteVersion("""GAME_VERSION = "1.8.4"""" )?.first)
         assertEquals("4.0", GameUpdateNotifier.parseRemoteVersion("v4.0\n")?.first)
     }
+
+    @Test fun gameInspectorDiscoverFindsGamesByFolderNameAndExe() {
+        val base = Files.createTempDirectory("discover").toFile()
+
+        // Direct game folder: honors the folder name rather than generic Game.ini title
+        val direct = File(base, "Pokemon Iberia").apply { mkdirs() }
+        File(direct, "Game.exe").writeText("exe")
+        File(direct, "Game.ini").writeText("[Game]\nTitle=RPGXP\n")
+        val directFound = GameInspector.discover(direct)
+        assertEquals(1, directFound.size)
+        assertEquals(direct.absolutePath, directFound[0].dir.absolutePath)
+        assertEquals("Pokemon Iberia", directFound[0].title)
+        assertEquals(EngineKind.RPG_MAKER_XP, directFound[0].inspection.kind)
+
+        // Single nested game folder: descends into version subfolder and keeps outer folder name
+        val outer = File(base, "Pokemon Opalo").apply { mkdirs() }
+        val inner = File(outer, "v2.1").apply { mkdirs() }
+        File(inner, "Game.exe").writeText("exe")
+        File(inner, "Game.ini").writeText("[Game]\nTitle=Opalo\n")
+        val nestedFound = GameInspector.discover(outer)
+        assertEquals(1, nestedFound.size)
+        assertEquals(inner.absolutePath, nestedFound[0].dir.absolutePath)
+        assertEquals("Pokemon Opalo", nestedFound[0].title)
+
+        // Container folder with multiple games including generic leaf ("Game") and version leaf
+        val container = File(base, "Juegos").apply { mkdirs() }
+        val anilLeaf = File(container, "Pokemon Anil/Game").apply { mkdirs() }
+        File(anilLeaf, "Game.exe").writeText("exe")
+        File(anilLeaf, "Data").mkdirs()
+        File(anilLeaf, "Data/Scripts.rxdata").writeText("rx")
+        val zLeaf = File(container, "Pokemon Z/v1.0").apply { mkdirs() }
+        File(zLeaf, "Game.rgssad").writeText("rgss")
+        val multiFound = GameInspector.discover(container)
+        assertEquals(2, multiFound.size)
+        assertEquals(listOf("Pokemon Anil", "Pokemon Z"), multiFound.map { it.title })
+        assertEquals(anilLeaf.absolutePath, multiFound[0].dir.absolutePath)
+        assertEquals(zLeaf.absolutePath, multiFound[1].dir.absolutePath)
+
+        // Non-game folder returns empty list
+        val empty = File(base, "Fotos").apply { mkdirs() }
+        File(empty, "vacaciones.jpg").writeText("jpg")
+        assertTrue(GameInspector.discover(empty).isEmpty())
+    }
 }

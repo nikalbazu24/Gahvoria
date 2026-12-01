@@ -42,6 +42,9 @@ final class LoadingScreen extends FrameLayout
 
         /** The game drew its first frame. */
         void loaded(long[] times, long totalMs);
+
+        /** Short live diagnostic line shown only if loading slows down or stalls. */
+        String diagStatus();
     }
 
     private enum State { LOAD, SLOW, STUCK }
@@ -58,6 +61,7 @@ final class LoadingScreen extends FrameLayout
     private final long started;
     private final long[] times = new long[3];
     private int phase = 0;
+    private String rawPhase = "inicio";
     private long phaseStarted;
     private long lastChange;
     private long waitFrom;
@@ -185,18 +189,24 @@ final class LoadingScreen extends FrameLayout
 
     // ------------------------------------------------------------ from the engine (UI thread)
 
-    /** The engine entered a step: "files", "scripts" or "start". Steps only move forward. */
+    /** The engine entered a step: "files", "engine", "scripts", "start", "preloads" or "game_scripts". */
     void setPhase(String name)
     {
-        int i = "files".equals(name) ? 0 : "scripts".equals(name) ? 1 : "start".equals(name) ? 2 : -1;
-        if (finished || i <= phase) return;
+        if (finished || name == null) return;
+        rawPhase = name;
+        int i = ("files".equals(name) || "engine".equals(name)) ? 0
+            : "scripts".equals(name) ? 1
+            : ("start".equals(name) || "preloads".equals(name) || "game_scripts".equals(name)) ? 2
+            : -1;
         long now = SystemClock.elapsedRealtime();
-        times[phase] = now - phaseStarted;
-        for (int k = phase + 1; k < i; k++) times[k] = 0;
-        phase = i;
-        phaseStarted = now;
         lastChange = now;
         waitFrom = 0;
+        if (i > phase) {
+            times[phase] = now - phaseStarted;
+            for (int k = phase + 1; k < i; k++) times[k] = 0;
+            phase = i;
+            phaseStarted = now;
+        }
         refresh();
     }
 
@@ -291,6 +301,13 @@ final class LoadingScreen extends FrameLayout
         } else {
             badge(look.accent, "Parece pegado");
             message.setText(bold("No avanza hace ", stallText(stall), " en " + where + ". Puedes seguir esperando o salir."));
+        }
+        if (stall >= 8_000) {
+            String diag = host.diagStatus();
+            trace.setText("Etapa: " + rawPhase + (diag == null || diag.isEmpty() ? "" : " · " + diag));
+            trace.setVisibility(VISIBLE);
+        } else {
+            trace.setVisibility(GONE);
         }
         if (s != shown) {
             shown = s;

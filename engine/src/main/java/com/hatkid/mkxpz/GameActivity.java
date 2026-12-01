@@ -186,13 +186,6 @@ public class GameActivity extends SDLActivity
         long loadingStarted = SystemClock.elapsedRealtime();
         Intent i = getIntent();
         String orient = i == null ? null : i.getStringExtra(EXTRA_ORIENTATION);
-        if ("portrait".equals(orient)) {
-            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
-        } else if ("auto".equals(orient)) {
-            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
-        } else {
-            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        }
         mLook = new Look(this, i == null ? null : i.getIntArrayExtra(EXTRA_COLORS));
         String path = i == null ? null : i.getStringExtra(EXTRA_GAME_PATH);
         String givenTitle = i == null ? null : i.getStringExtra(EXTRA_TITLE);
@@ -210,6 +203,11 @@ public class GameActivity extends SDLActivity
         }
 
         super.onCreate(savedInstanceState);
+        if ("portrait".equals(orient)) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        } else if ("auto".equals(orient)) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+        }
         if (!valid) {
             Log.e(TAG, "No game folder: " + path);
             finish();
@@ -257,6 +255,12 @@ public class GameActivity extends SDLActivity
             public void loaded(long[] times, long totalMs)
             {
                 saveLoadTimes(times, totalMs);
+            }
+
+            @Override
+            public String diagStatus()
+            {
+                return buildDiagStatus();
             }
         });
         mLayout.addView(sScreen, new RelativeLayout.LayoutParams(-1, -1));
@@ -355,7 +359,7 @@ public class GameActivity extends SDLActivity
             //noinspection ResultOfMethodCallIgnored
             tmp.mkdirs();
             for (String k : new String[]{"TEMP", "TMP", "TMPDIR"}) setenv(k, tmp.getAbsolutePath());
-            for (String k : new String[]{"USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOME"}) setenv(k, saveDir.getAbsolutePath());
+            for (String k : new String[]{"USERPROFILE", "APPDATA", "LOCALAPPDATA"}) setenv(k, saveDir.getAbsolutePath());
             setenv("USERNAME", "Player");
             String rtp = i.getStringExtra(EXTRA_RTP_ROOT);
             setenv("ESSENTIA_RTP", rtp == null || rtp.isEmpty() ? "" : findRtp(game, new File(rtp)));
@@ -483,6 +487,13 @@ public class GameActivity extends SDLActivity
     {
         super.onStart();
         if (mHasMultiWindow) resumeNativeThread();
+    }
+
+    @Override
+    protected void onResume()
+    {
+        super.onResume();
+        if (mHasMultiWindow && !mBrokenLibraries && mSDLThread == null) resumeNativeThread();
     }
 
     @Override
@@ -802,6 +813,26 @@ public class GameActivity extends SDLActivity
         if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Informe de Gahvoria", text));
     }
 
+    private String buildDiagStatus()
+    {
+        boolean surfReady = mSurface != null && mSurface.mIsSurfaceReady;
+        boolean threadUp = mSDLThread != null;
+        StringBuilder sb = new StringBuilder();
+        sb.append("SDL=").append(threadUp ? "activo" : "esperando")
+            .append(" · sup=").append(surfReady ? "ok" : "no")
+            .append(" · foco=").append(mHasFocus ? "ok" : "no")
+            .append(" · motor=").append(mClassic ? "1.8" : "3.1");
+        File err = new File(getFilesDir(), "last_error.txt");
+        if (err.isFile() && err.length() > 0) {
+            try (java.io.FileInputStream in = new java.io.FileInputStream(err)) {
+                byte[] buf = new byte[220];
+                int n = in.read(buf);
+                if (n > 0) sb.append("\n").append(new String(buf, 0, n, "UTF-8").trim());
+            } catch (Exception ignored) { }
+        }
+        return sb.toString();
+    }
+
     private String buildReport(long[] t, long totalMs)
     {
         StringBuilder b = new StringBuilder();
@@ -810,7 +841,9 @@ public class GameActivity extends SDLActivity
             b.append("Gahvoria ").append(info.versionName).append(" (código ").append(info.versionCode).append(")\n");
         } catch (Exception ignored) { }
         b.append("Juego: ").append(mTitle).append('\n');
+        b.append("Ruta: ").append(GAME_PATH).append('\n');
         b.append("Motor: ").append(mClassic ? "clásico" : "moderno").append('\n');
+        b.append("Estado: ").append(buildDiagStatus()).append('\n');
         b.append("Android ").append(Build.VERSION.RELEASE).append(" (API ").append(Build.VERSION.SDK_INT).append("), ")
             .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append('\n');
         b.append("Pasos: leyendo archivos ").append(LoadingScreen.sec(t[0])).append(", preparando scripts ")

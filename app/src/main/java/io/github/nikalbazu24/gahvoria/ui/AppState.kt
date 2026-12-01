@@ -454,9 +454,50 @@ class AppState(private val activity: Activity) {
         addMessage = null
         if (dir == null) { addMessage = "No pude leer esa carpeta. Prueba con otra."; return }
         if (!hasAccess) { addMessage = "Primero da acceso a tus archivos."; return }
+        taskProgress = TaskProgress("Investigando carpeta", dir.name, null)
         worker.execute {
-            val i = GameInspector.inspect(dir)
-            activity.runOnUiThread { found = Found(dir, i) }
+            val hits = runCatching { GameInspector.discover(dir) }.getOrDefault(emptyList())
+            activity.runOnUiThread {
+                if (zipProgress == null) taskProgress = null
+                if (hits.isEmpty()) {
+                    addMessage = "No encontré ningún juego (.exe, Game.ini o Data) dentro de «${dir.name}»."
+                    say("No encontré juegos dentro de «${dir.name}».", NoticeKind.WARN)
+                    return@runOnUiThread
+                }
+                val existing = library.load().associateBy { it.path }
+                val now = System.currentTimeMillis()
+                var addedCount = 0
+                var firstAddedPath: String? = null
+                var updatedList = games
+                for (h in hits) {
+                    val path = h.dir.absolutePath
+                    val prev = existing[path]
+                    if (prev == null) {
+                        val g = Game(path, h.title, h.inspection.kind, h.inspection.essentials, addedAt = now + addedCount)
+                        updatedList = Library.ordered(library.add(g))
+                        if (firstAddedPath == null) firstAddedPath = path
+                        addedCount++
+                    } else if (hits.size == 1) {
+                        // Single game folder re-selected: refresh its metadata and keep playtime/engine
+                        val g = prev.copy(title = h.title, kind = h.inspection.kind, essentials = h.inspection.essentials)
+                        updatedList = Library.ordered(library.add(g))
+                        firstAddedPath = path
+                    }
+                }
+                games = updatedList
+                val focusPath = firstAddedPath ?: hits.first().dir.absolutePath
+                selected = games.indexOfFirst { it.path == focusPath }.coerceAtLeast(0)
+                found = null
+                addMessage = null
+                tab = Tab.LIBRARY
+                when {
+                    hits.size == 1 -> say("${hits.first().title} está en tu biblioteca.", NoticeKind.OK)
+                    addedCount > 0 -> say("Añadí $addedCount ${if (addedCount == 1) "juego" else "juegos"} desde «${dir.name}».", NoticeKind.OK)
+                    else -> say("Los ${hits.size} juegos de «${dir.name}» ya estaban en tu biblioteca.", NoticeKind.INFO)
+                }
+                refreshShortcuts()
+                refreshCovers()
+            }
         }
     }
 

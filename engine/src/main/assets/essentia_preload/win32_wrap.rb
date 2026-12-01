@@ -630,7 +630,12 @@ module Win32API_Impl
 				src = args[2].to_s
 				dst = args[4]
 				max_bytes = args[5].to_i
-				out = src.unpack('v*').take_while { |c| c != 0 }.pack('C*')
+				chars = []
+				src.unpack('v*').each do |c|
+					break if c == 0
+					chars << (c & 0xFF)
+				end
+				out = chars.pack('C*')
 				return out.length + 1 if max_bytes <= 0 || !dst.is_a?(String)
 				Kernel32.write_cstr(dst, out, max_bytes)
 			rescue Exception
@@ -729,20 +734,22 @@ class Win32API
 	TOLERATE_ERRORS = true unless const_defined?("TOLERATE_ERRORS")
 	LOG_NATIVE = false unless const_defined?("LOG_NATIVE")
 
-	alias_method :mkxp_native_initialize, :initialize
+	alias_method :mkxp_native_initialize, :initialize unless method_defined?(:mkxp_native_initialize)
 	def initialize(dll, func, *args)
 		@dll = dll
 		@func = func
 		@called = false
 
-		# Case-insensitive DLL normalization ("USER32.DLL", "Kernel32.dll", "shell32" -> "User32", "Kernel32", "Shell32")
-		dll_clean = kappatalize(dll.to_s.sub(/\.dll\z/i, '').downcase)
+		# Case-insensitive DLL normalization ("C:\\Windows\\System32\\USER32.DLL", "Kernel32.dll", "shell32" -> "User32", "Kernel32", "Shell32")
+		dll_base = dll.to_s.sub(/\A.*[\/\\]/, '').sub(/\.dll\z/i, '').downcase
+		dll_clean = kappatalize(dll_base)
 		func_clean = kappatalize(func.to_s)
+		const_ok = /\A[A-Z][A-Za-z0-9_]*\z/
 
 		if !System.is_windows? or !NATIVE_ON_WINDOWS
-			if !dll_clean.empty? && Win32API_Impl.const_defined?(dll_clean)
+			if dll_clean =~ const_ok && Win32API_Impl.const_defined?(dll_clean)
 				dll_impl = Win32API_Impl.const_get(dll_clean)
-				if !func_clean.empty? && dll_impl.const_defined?(func_clean)
+				if func_clean =~ const_ok && dll_impl.const_defined?(func_clean)
 					@mkxp_wrap_impl = dll_impl.const_get(func_clean).new
 					return
 				end
@@ -759,7 +766,7 @@ class Win32API
 
 	end
 
-	alias_method :mkxp_native_call, :call
+	alias_method :mkxp_native_call, :call unless method_defined?(:mkxp_native_call)
 	def call(*args)
 		if @mkxp_wrap_impl
 			return @mkxp_wrap_impl.call(args)

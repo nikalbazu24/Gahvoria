@@ -86,6 +86,7 @@ fun GahvoriaApp(s: AppState) {
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
                     val wide = maxWidth > 600.dp
+                    val compactH = maxHeight < 500.dp
                     val hasModal = s.errorReport != null || s.intro != null || s.deleting != null ||
                         s.importOffer != null || s.coverEditorFor != null || s.updatingGame != null || s.notificationsOpen
                     val blurred = if (hasModal) Modifier.blur(16.dp) else Modifier
@@ -94,7 +95,7 @@ fun GahvoriaApp(s: AppState) {
                     Column(Modifier.fillMaxSize().then(blurred)) {
                         if (progress != null) {
                             Box(
-                                Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 12.dp, vertical = 4.dp),
+                                Modifier.fillMaxWidth().padding(horizontal = if (wide) 14.dp else 12.dp, vertical = 3.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
                                 TaskProgressBanner(
@@ -105,13 +106,17 @@ fun GahvoriaApp(s: AppState) {
                         }
                         Box(Modifier.weight(1f).fillMaxWidth()) { AppContent(s) }
                         Box(
-                            Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 12.dp, vertical = if (wide) 7.dp else 8.dp),
+                            Modifier.fillMaxWidth().padding(
+                                horizontal = if (wide) 14.dp else 12.dp,
+                                vertical = if (compactH) 4.dp else if (wide) 7.dp else 8.dp,
+                            ),
                             contentAlignment = Alignment.Center,
                         ) {
                             ConsoleDock(
                                 s = s,
                                 wide = wide,
-                                modifier = if (wide) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
+                                compact = compactH,
+                                modifier = if (wide) Modifier.widthIn(max = 520.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -124,7 +129,7 @@ fun GahvoriaApp(s: AppState) {
                     if (s.notificationsOpen) NotificationsDialog(s)
                     s.intro?.let { IntroScreen(it, s.introIsUpdate) { s.finishIntro() } }
                     s.notice?.let { n ->
-                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 66.dp else 82.dp)) { s.notice = null }
+                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (compactH) 52.dp else if (wide) 66.dp else 82.dp)) { s.notice = null }
                     }
                 }
             }
@@ -280,9 +285,9 @@ private fun NoticeIcon(kind: NoticeKind, tint: Color) {
  *  - On phones: compact 4-tab floating dock.
  */
 @Composable
-private fun ConsoleDock(s: AppState, wide: Boolean, modifier: Modifier) {
+private fun ConsoleDock(s: AppState, wide: Boolean, compact: Boolean = false, modifier: Modifier) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(if (wide) 20.dp else 22.dp)
+    val shape = RoundedCornerShape(if (compact) 16.dp else if (wide) 20.dp else 22.dp)
     val items = listOf(
         Tab.LIBRARY to "Juegos",
         Tab.ADD to "Instalar",
@@ -293,22 +298,22 @@ private fun ConsoleDock(s: AppState, wide: Boolean, modifier: Modifier) {
     val pendingGames = s.gameUpdates.isNotEmpty()
 
     Row(
-        modifier.clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(5.dp),
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier.clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(if (compact) 3.dp else 5.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
     ) {
         items.forEach { (t, label) ->
             val on = s.tab == t && s.optionsFor == null && !s.creatorOpen
-            val itemShape = RoundedCornerShape(15.dp)
+            val itemShape = RoundedCornerShape(if (compact) 12.dp else 15.dp)
             Box(
                 Modifier.weight(1f)
                     .press(itemShape, role = Role.Tab) { s.optionsFor = null; s.creatorOpen = false; s.tab = t }
                     .background(if (on) c.accent.copy(alpha = .18f) else Color.Transparent, itemShape)
                     .border(1.dp, if (on) c.accent.copy(alpha = .42f) else Color.Transparent, itemShape)
-                    .padding(vertical = if (wide) 9.dp else 8.dp, horizontal = 6.dp),
+                    .padding(vertical = if (compact) 6.dp else if (wide) 9.dp else 8.dp, horizontal = 6.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 if (wide) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         DockIcon(t, if (on) c.accent else c.faint)
                         T(label, 11.sp, if (on) FontWeight.ExtraBold else FontWeight.SemiBold, if (on) c.ink else c.faint, maxLines = 1)
                     }

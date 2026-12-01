@@ -23,12 +23,16 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -40,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -60,11 +65,10 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 /**
- * Completely redesigned Gahvoria Library maximizing every pixel on AYN Thor (16:9) and phones:
- *  - Console mode (default): Full-bleed Hero Banner with blurred cover artwork + immediate Play/Actions bar on top,
- *    and a full-width horizontal Game Shelf below showing your collection at a glance.
+ * Adaptive Gahvoria Library tailored for both AYN Thor (16:9 handheld landscape) and phones:
+ *  - Console mode: Full-bleed Hero Banner where the cover, title, metadata and all primary action
+ *    buttons are always completely visible (never clipped), paired with an adaptive Game Shelf.
  *  - Grid mode: Dense edge-to-edge Cover Wall (2-5 columns depending on screen width).
- *  - Zero Store clutter; instant search and 1-tap mode switch.
  */
 @Composable
 fun LibraryScreen(s: AppState) {
@@ -77,46 +81,50 @@ fun LibraryScreen(s: AppState) {
         if (q.isEmpty()) s.games else s.games.filter { it.title.lowercase().contains(q) }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        TopUtilityBar(
-            s = s,
-            searchOpen = searchOpen,
-            onToggleSearch = { searchOpen = !searchOpen; if (!searchOpen) query = "" },
-        )
-        if (searchOpen && s.games.isNotEmpty()) {
-            Box(Modifier.padding(horizontal = 14.dp, vertical = 4.dp)) {
-                SettingsSearch(query, hint = "Filtrar juegos…") { query = it }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compactH = maxHeight < 460.dp
+        Column(Modifier.fillMaxSize()) {
+            TopUtilityBar(
+                s = s,
+                compact = compactH,
+                searchOpen = searchOpen,
+                onToggleSearch = { searchOpen = !searchOpen; if (!searchOpen) query = "" },
+            )
+            if (searchOpen && s.games.isNotEmpty()) {
+                Box(Modifier.padding(horizontal = 14.dp, vertical = 3.dp)) {
+                    SettingsSearch(query, hint = "Filtrar juegos…") { query = it }
+                }
             }
-        }
-        if (s.games.isEmpty()) {
-            EmptyDeck(s)
-            return
-        }
-        if (visibleGames.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                T("No encontré «$query» en tu biblioteca.", 14.sp, FontWeight.SemiBold, c.muted)
+            if (s.games.isEmpty()) {
+                EmptyDeck(s)
+                return@BoxWithConstraints
             }
-            return
-        }
+            if (visibleGames.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    T("No encontré «$query» en tu biblioteca.", 14.sp, FontWeight.SemiBold, c.muted)
+                }
+                return@BoxWithConstraints
+            }
 
-        if (s.libraryView == "grid") {
-            CoverWallGrid(s, visibleGames)
-        } else {
-            ConsoleDashboard(s, visibleGames)
+            if (s.libraryView == "grid") {
+                CoverWallGrid(s, visibleGames)
+            } else {
+                ConsoleDashboard(s, visibleGames)
+            }
         }
     }
 }
 
 @Composable
-private fun TopUtilityBar(s: AppState, searchOpen: Boolean, onToggleSearch: () -> Unit) {
+private fun TopUtilityBar(s: AppState, compact: Boolean, searchOpen: Boolean, onToggleSearch: () -> Unit) {
     val c = LocalColors.current
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = if (compact) 5.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Cartridge(26.dp)
-        T("Gahvoria", 17.sp, FontWeight.ExtraBold)
+        Cartridge(if (compact) 22.dp else 26.dp)
+        T("Gahvoria", if (compact) 15.sp else 17.sp, FontWeight.ExtraBold)
         if (s.games.isNotEmpty()) {
             T(
                 "${s.games.size}",
@@ -134,7 +142,7 @@ private fun TopUtilityBar(s: AppState, searchOpen: Boolean, onToggleSearch: () -
                 Modifier.press(sShape, onClick = onToggleSearch)
                     .background(if (searchOpen) c.accent.copy(alpha = .2f) else c.glass, sShape)
                     .border(1.dp, if (searchOpen) c.accent else c.line, sShape)
-                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                    .padding(horizontal = 10.dp, vertical = if (compact) 4.dp else 6.dp),
             ) { T(if (searchOpen) "×" else "Buscar", 11.sp, FontWeight.Bold, if (searchOpen) c.accent else c.ink) }
         }
 
@@ -146,12 +154,12 @@ private fun TopUtilityBar(s: AppState, searchOpen: Boolean, onToggleSearch: () -
                 Box(
                     Modifier.press(pill) { s.chooseLibraryView("showcase") }
                         .background(if (!isGrid) c.accent else Color.Transparent, pill)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .padding(horizontal = 9.dp, vertical = if (compact) 4.dp else 5.dp),
                 ) { T("Consola", 10.sp, FontWeight.ExtraBold, if (!isGrid) c.onAccent else c.muted) }
                 Box(
                     Modifier.press(pill) { s.chooseLibraryView("grid") }
                         .background(if (isGrid) c.accent else Color.Transparent, pill)
-                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                        .padding(horizontal = 9.dp, vertical = if (compact) 4.dp else 5.dp),
                 ) { T("Muro", 10.sp, FontWeight.ExtraBold, if (isGrid) c.onAccent else c.muted) }
             }
         }
@@ -161,9 +169,11 @@ private fun TopUtilityBar(s: AppState, searchOpen: Boolean, onToggleSearch: () -
 }
 
 /**
- * Full-bleed console layout:
- *  - Top (~50% height): Cinematic Hero Banner with cover backdrop, metadata, primary Play CTA & quick actions.
- *  - Bottom (~50% height): Full-width horizontal Cover Shelf showing 4-6 games at once on Thor (2.5-3 on phone).
+ * Adaptive Console Dashboard:
+ *  - Ultra-short wide screens (< 255dp height): side-by-side split (Hero card on left, game list rail on right)
+ *    so the hero card and every button always have full height.
+ *  - Standard handheld / landscape (AYN Thor, 255..460dp height): 66% Hero Banner + 34% compact horizontal cover shelf.
+ *  - Tall wide screens (tablets) & portrait phones: spacious Hero Banner + horizontal cover shelf below.
  */
 @Composable
 private fun ConsoleDashboard(s: AppState, games: List<Game>) {
@@ -177,41 +187,105 @@ private fun ConsoleDashboard(s: AppState, games: List<Game>) {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 14.dp)) {
-        val wide = maxWidth > 580.dp
-        val heroWeight = if (wide) 0.50f else 0.52f
+        val wide = maxWidth >= 560.dp
+        val ultraShortWide = wide && maxHeight < 255.dp
+        val compactLandscape = wide && maxHeight < 460.dp
+
+        if (ultraShortWide) {
+            Row(
+                Modifier.fillMaxSize().padding(bottom = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HeroBanner(
+                    s = s,
+                    g = game,
+                    wide = true,
+                    compact = true,
+                    counter = "${activeIdx + 1} / ${games.size}",
+                    modifier = Modifier.weight(0.66f).fillMaxHeight(),
+                )
+                LazyColumn(
+                    state = shelfState,
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.weight(0.34f).fillMaxHeight(),
+                ) {
+                    itemsIndexed(games, key = { _, it -> it.path }) { idx, g ->
+                        val focused = idx == activeIdx
+                        val shape = RoundedCornerShape(14.dp)
+                        Row(
+                            Modifier.fillMaxWidth()
+                                .press(shape) { if (focused) s.play(g) else s.selected = idx }
+                                .background(if (focused) c.accent.copy(alpha = .18f) else c.glass, shape)
+                                .border(if (focused) 1.5.dp else 1.dp, if (focused) c.accent else c.line, shape)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            CartridgeCard(s, g, Modifier.size(34.dp, 44.dp), radius = 8.dp) {
+                                if (focused) s.play(g) else s.selected = idx
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                T(g.title, 12.sp, FontWeight.ExtraBold, if (focused) c.ink else c.muted, maxLines = 1)
+                                T(g.inspection.engineLabel, 10.sp, FontWeight.SemiBold, c.faint, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            }
+            return@BoxWithConstraints
+        }
+
+        val heroWeight = when {
+            compactLandscape -> 0.66f
+            wide -> 0.56f
+            else -> 0.58f
+        }
         val shelfWeight = 1f - heroWeight
 
-        Column(Modifier.fillMaxSize().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            // 1. Cinematic Hero Banner
-            HeroBanner(s, game, wide, Modifier.fillMaxWidth().weight(heroWeight))
+        Column(
+            Modifier.fillMaxSize().padding(bottom = if (compactLandscape) 4.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 10.dp),
+        ) {
+            // 1. Hero Banner (always enough height for complete cover + full action buttons)
+            HeroBanner(
+                s = s,
+                g = game,
+                wide = wide,
+                compact = compactLandscape,
+                counter = "${activeIdx + 1} / ${games.size}",
+                modifier = Modifier.fillMaxWidth().weight(heroWeight),
+            )
 
-            // 2. Full-width Game Shelf
-            Column(Modifier.fillMaxWidth().weight(shelfWeight), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    T("COLECCIÓN · TOCA PARA ELEGIR O ABRIR", 10.sp, FontWeight.ExtraBold, c.muted, spacing = 1.4.sp)
-                    T("${activeIdx + 1} / ${games.size}", 11.sp, FontWeight.Bold, c.accent)
+            // 2. Full-width horizontal Game Shelf
+            Column(Modifier.fillMaxWidth().weight(shelfWeight), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!compactLandscape) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        T("COLECCIÓN · TOCA PARA ELEGIR O ABRIR", 10.sp, FontWeight.ExtraBold, c.muted, spacing = 1.4.sp)
+                        T("${activeIdx + 1} / ${games.size}", 11.sp, FontWeight.Bold, c.accent)
+                    }
                 }
                 LazyRow(
                     state = shelfState,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compactLandscape) 8.dp else 10.dp),
                     contentPadding = PaddingValues(end = 8.dp),
                     modifier = Modifier.fillMaxWidth().weight(1f),
                 ) {
                     itemsIndexed(games, key = { _, it -> it.path }) { idx, g ->
                         val focused = idx == activeIdx
+                        val radius = if (compactLandscape) 13.dp else 18.dp
                         val cardMod = Modifier
                             .fillMaxHeight()
                             .aspectRatio(0.76f)
                             .border(
                                 width = if (focused) 2.5.dp else 1.dp,
                                 color = if (focused) c.accent else Color.White.copy(alpha = .12f),
-                                shape = RoundedCornerShape(18.dp),
+                                shape = RoundedCornerShape(radius),
                             )
                         Box(cardMod) {
-                            CartridgeCard(s, g, Modifier.fillMaxSize(), radius = 18.dp) {
+                            CartridgeCard(s, g, Modifier.fillMaxSize(), radius = radius) {
                                 if (focused) s.play(g) else s.selected = idx
                             }
-                            if (focused) {
+                            if (focused && !compactLandscape) {
                                 Box(
                                     Modifier.align(Alignment.TopEnd).padding(6.dp)
                                         .press(CircleShape) { s.optionsFor = g }
@@ -228,9 +302,16 @@ private fun ConsoleDashboard(s: AppState, games: List<Game>) {
 }
 
 @Composable
-private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) {
+private fun HeroBanner(
+    s: AppState,
+    g: Game,
+    wide: Boolean,
+    compact: Boolean,
+    counter: String,
+    modifier: Modifier,
+) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(if (compact) 20.dp else 24.dp)
     val support = g.inspection.support
     val saves = remember(g.path, g.lastPlayed) { if (g.kind.isRpgMaker) Saves.list(s.saveDir(g)) else emptyList<File>() }
     val hasCustomCtrl = s.hasGameController(g)
@@ -264,60 +345,83 @@ private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) 
         Box(
             Modifier.fillMaxSize().background(
                 Brush.horizontalGradient(
-                    0f to Color(0xE60B0C10),
-                    0.58f to Color(0xC40B0C10),
-                    1f to Color(0x8A0B0C10),
+                    0f to Color(0xE80B0C10),
+                    0.62f to Color(0xC80B0C10),
+                    1f to Color(0x900B0C10),
                 ),
             ),
         )
 
         if (wide) {
             Row(
-                Modifier.fillMaxSize().padding(18.dp),
-                horizontalArrangement = Arrangement.spacedBy(18.dp),
+                Modifier.fillMaxSize().padding(horizontal = if (compact) 14.dp else 18.dp, vertical = if (compact) 11.dp else 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 14.dp else 18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CartridgeCard(s, g, Modifier.fillMaxHeight().aspectRatio(0.75f), radius = 18.dp) { s.play(g) }
+                CartridgeCard(
+                    s = s,
+                    g = g,
+                    modifier = Modifier.fillMaxHeight().aspectRatio(0.75f),
+                    radius = if (compact) 14.dp else 18.dp,
+                ) { s.play(g) }
 
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                        val (stText, stColor) = when (support) {
-                            Support.PLAYABLE -> "Listo" to c.ok
-                            Support.NEXT_PHASE -> "Próxima fase" to c.warn
-                            Support.RESEARCH -> "En investigación" to c.warn
-                            Support.NOT_A_GAME -> "No reconocido" to c.warn
+                Column(
+                    Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 7.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val (stText, stColor) = when (support) {
+                                Support.PLAYABLE -> "Listo" to c.ok
+                                Support.NEXT_PHASE -> "Próxima fase" to c.warn
+                                Support.RESEARCH -> "En investigación" to c.warn
+                                Support.NOT_A_GAME -> "No reconocido" to c.warn
+                            }
+                            Tag(stText, stColor)
+                            Tag(g.inspection.engineLabel, Color(0xFFD5D7E4))
+                            if (hasCustomCtrl) Tag("Mando", c.accent)
+                            if (updateNotice != null) Tag("v${updateNotice.availableVersion}", c.ok)
+                            if (compact) {
+                                Spacer(Modifier.weight(1f))
+                                T(counter, 11.sp, FontWeight.ExtraBold, c.accent)
+                            }
                         }
-                        Tag(stText, stColor)
-                        Tag(g.inspection.engineLabel, Color(0xFFD5D7E4))
-                        if (hasCustomCtrl) Tag("Mando propio", c.accent)
-                        if (updateNotice != null) Tag("Nueva v${updateNotice.availableVersion}", c.ok)
+
+                        T(
+                            g.title,
+                            if (compact) 20.sp else 25.sp,
+                            FontWeight.ExtraBold,
+                            Color.White,
+                            maxLines = if (compact) 1 else 2,
+                        )
+                        T(
+                            progressLine(g, saves.size, support) +
+                                (if (g.playMs > 60_000) "  ·  ${playTime(g.playMs)}" else ""),
+                            if (compact) 11.sp else 12.sp,
+                            FontWeight.Medium,
+                            Color(0xCCD5D7E4),
+                            maxLines = 1,
+                        )
                     }
 
-                    T(g.title, 26.sp, FontWeight.ExtraBold, Color.White, maxLines = 2)
-                    T(
-                        progressLine(g, saves.size, support) +
-                            (if (g.playMs > 60_000) "  ·  ${playTime(g.playMs)}" else ""),
-                        12.sp, FontWeight.Medium, Color(0xCCD5D7E4), maxLines = 2,
-                    )
-
-                    Spacer(Modifier.height(2.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PrimaryButton(
-                            if (support == Support.PLAYABLE) "Jugar" else "No disponible",
-                            Modifier.width(172.dp),
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        HeroPlayButton(
+                            label = if (support == Support.PLAYABLE) "Jugar" else "No disponible",
                             enabled = support == Support.PLAYABLE,
-                            icon = {
-                                Canvas(Modifier.size(12.dp)) {
-                                    val p = androidx.compose.ui.graphics.Path().apply {
-                                        moveTo(0f, 0f); lineTo(size.width, size.height / 2); lineTo(0f, size.height); close()
-                                    }
-                                    drawPath(p, c.onAccent)
-                                }
-                            },
+                            compact = compact,
+                            modifier = Modifier.widthIn(min = if (compact) 132.dp else 164.dp),
                         ) { s.play(g) }
-                        HeroActionChip("Opciones") { s.optionsFor = g }
-                        HeroActionChip("Carátula") { s.coverEditorFor = g }
-                        HeroActionChip(if (updateNotice != null) "Actualizar ↑" else "Actualizar") {
+                        HeroActionChip("Opciones", compact = compact) { s.optionsFor = g }
+                        HeroActionChip("Carátula", compact = compact) { s.coverEditorFor = g }
+                        HeroActionChip(if (updateNotice != null) "Actualizar ↑" else "Actualizar", compact = compact) {
                             if (updateNotice != null && updateNotice.source == io.github.nikalbazu24.gahvoria.core.UpdateSource.LOCAL_ARCHIVE) {
                                 s.startUpdateFromFile(g, File(updateNotice.target))
                             } else {
@@ -328,32 +432,37 @@ private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) 
                 }
             }
         } else {
-            // Compact portrait hero maximizing vertical space cleanly
+            // Portrait hero: cover + info stretch cleanly, bottom action bar is always pinned and visible
             Column(
                 Modifier.fillMaxSize().padding(14.dp),
                 verticalArrangement = Arrangement.SpaceBetween,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f),
+                ) {
                     CartridgeCard(s, g, Modifier.fillMaxHeight().aspectRatio(0.75f), radius = 16.dp) { s.play(g) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
                             Tag(g.inspection.engineLabel, Color(0xFFD5D7E4))
                             if (updateNotice != null) Tag("v${updateNotice.availableVersion}", c.ok)
                         }
-                        T(g.title, 20.sp, FontWeight.ExtraBold, Color.White, maxLines = 2)
+                        T(g.title, 19.sp, FontWeight.ExtraBold, Color.White, maxLines = 2)
                         T(progressLine(g, saves.size, support), 12.sp, FontWeight.Medium, Color(0xCCD5D7E4), maxLines = 2)
                         if (g.playMs > 60_000) T(playTime(g.playMs) + " jugadas", 11.sp, FontWeight.Bold, c.accent)
                     }
                 }
                 Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PrimaryButton(
-                        if (support == Support.PLAYABLE) "Jugar" else "No disponible",
-                        Modifier.weight(1f),
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HeroPlayButton(
+                        label = if (support == Support.PLAYABLE) "Jugar" else "No disponible",
                         enabled = support == Support.PLAYABLE,
+                        compact = false,
+                        modifier = Modifier.weight(1f),
                     ) { s.play(g) }
-                    HeroActionChip("Carátula") { s.coverEditorFor = g }
-                    HeroActionChip("•••") { s.optionsFor = g }
+                    HeroActionChip("Carátula", compact = false) { s.coverEditorFor = g }
+                    HeroActionChip("•••", compact = false) { s.optionsFor = g }
                 }
             }
         }
@@ -361,15 +470,48 @@ private fun HeroBanner(s: AppState, g: Game, wide: Boolean, modifier: Modifier) 
 }
 
 @Composable
-private fun HeroActionChip(label: String, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
+private fun HeroPlayButton(
+    label: String,
+    enabled: Boolean,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val c = LocalColors.current
+    val shape = RoundedCornerShape(if (compact) 13.dp else 16.dp)
+    Row(
+        modifier
+            .height(if (compact) 38.dp else 46.dp)
+            .alpha(if (enabled) 1f else .45f)
+            .press(shape, enabled, onClick = onClick)
+            .background(Brush.horizontalGradient(listOf(c.accent, c.accent2, c.accent3)), shape)
+            .padding(horizontal = if (compact) 16.dp else 18.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Canvas(Modifier.size(if (compact) 10.dp else 12.dp)) {
+            val p = androidx.compose.ui.graphics.Path().apply {
+                moveTo(0f, 0f); lineTo(size.width, size.height / 2); lineTo(0f, size.height); close()
+            }
+            drawPath(p, c.onAccent)
+        }
+        Spacer(Modifier.width(8.dp))
+        T(label, if (compact) 13.sp else 14.sp, FontWeight.ExtraBold, c.onAccent, maxLines = 1)
+    }
+}
+
+@Composable
+private fun HeroActionChip(label: String, compact: Boolean = false, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(if (compact) 12.dp else 14.dp)
     Box(
-        Modifier.press(shape, onClick = onClick)
+        Modifier
+            .height(if (compact) 38.dp else 46.dp)
+            .press(shape, onClick = onClick)
             .background(Color(0x30FFFFFF), shape)
             .border(1.dp, Color(0x38FFFFFF), shape)
-            .padding(horizontal = 13.dp, vertical = 14.dp),
+            .padding(horizontal = if (compact) 11.dp else 13.dp),
         contentAlignment = Alignment.Center,
-    ) { T(label, 12.sp, FontWeight.Bold, Color.White, maxLines = 1) }
+    ) { T(label, if (compact) 11.sp else 12.sp, FontWeight.Bold, Color.White, maxLines = 1) }
 }
 
 /** Dense edge-to-edge Cover Wall maximizing screen real estate for big collections. */

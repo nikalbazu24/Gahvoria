@@ -613,38 +613,15 @@ fun AddScreen(s: AppState) {
         }
 
         val folderCard = @Composable { mod: Modifier ->
-            val f = s.found
             Column(mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Glass(Modifier.fillMaxWidth(), radius = 22.dp) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Tag("CARPETA EXISTENTE", c.accent3)
-                        T("Añadir carpeta ya extraída", 17.sp, FontWeight.ExtraBold)
-                        T("Apunta a la carpeta donde está Game.ini o Data. Gahvoria la lee sin mover ni tocar tus archivos.",
+                        Tag("CARPETA DE JUEGO(S)", c.accent3)
+                        T("Añadir desde carpeta", 17.sp, FontWeight.ExtraBold)
+                        T("Elige la carpeta de un juego o una carpeta con varios juegos. Gahvoria lee el nombre de la carpeta, busca sola el .exe y los añade directo.",
                             13.sp, FontWeight.Medium, c.muted)
-                        SecondaryButton(if (f == null) "Elegir carpeta" else "Elegir otra carpeta", Modifier.fillMaxWidth()) { folderPicker.launch(null) }
+                        PrimaryButton("Elegir carpeta", Modifier.fillMaxWidth()) { folderPicker.launch(null) }
                         s.addMessage?.let { T(it, 12.sp, FontWeight.SemiBold, c.warn) }
-                    }
-                }
-                if (f != null) {
-                    val i = f.inspection
-                    Glass(Modifier.fillMaxWidth(), radius = 18.dp) {
-                        RowItem("Motor", i.engineLabel) {
-                            val (t, col) = when (i.support) {
-                                Support.PLAYABLE -> "Listo" to c.ok
-                                Support.NEXT_PHASE -> "Próxima fase" to c.warn
-                                Support.RESEARCH -> "En investigación" to c.warn
-                                Support.NOT_A_GAME -> "No es un juego" to c.warn
-                            }
-                            T(t, 12.sp, FontWeight.Bold, col)
-                        }
-                        Divider(); RowItem("Título", i.title)
-                        Divider(); RowItem("Carpeta", f.dir.absolutePath)
-                    }
-                    if (i.support == Support.NOT_A_GAME) {
-                        T("No encontré los archivos de un juego en esta carpeta. Elige la carpeta con Game.ini, Data o project.godot.", 12.sp, FontWeight.Medium, c.muted)
-                    } else {
-                        if (i.support != Support.PLAYABLE) T("Puedes añadirlo para tenerlo a mano; se podrá jugar cuando su motor esté listo.", 12.sp, FontWeight.Medium, c.muted)
-                        PrimaryButton("Añadir a la biblioteca", Modifier.fillMaxWidth()) { s.addFound() }
                     }
                 }
             }
