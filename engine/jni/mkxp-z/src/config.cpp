@@ -300,6 +300,10 @@ try { exp } catch (...) {}
             { "ESSENTIA_FRAMESKIP",      &frameSkip },
             { "ESSENTIA_VSYNC",          &vsync },
             { "ESSENTIA_INTEGER_SCALE",  &integerScaling.active },
+            { "ESSENTIA_PATH_CACHE",     &pathCache },
+            { "ESSENTIA_SUBIMAGE_FIX",   &subImageFix },
+            { "ESSENTIA_ENABLE_BLITTING",&enableBlitting },
+            { "ESSENTIA_SOLID_FONTS",    &solidFonts },
         };
         for (auto &o : envOpts) {
             const char *v = getenv(o.env);

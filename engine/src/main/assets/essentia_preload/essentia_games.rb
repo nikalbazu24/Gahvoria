@@ -166,11 +166,42 @@ module EssentiaGames
 
     def tick
       @frame += 1
+      idle_gc_tick if RUBY_VERSION < '1.9' && ENV['ESSENTIA_IDLE_GC'] == '1'
       return unless @frame <= 2 || (@frame % 60).zero?
-      fix_default_size
-      tame_resizer
+      unless ENV['ESSENTIA_PURE_RMXP'] == '1'
+        fix_default_size
+        tame_resizer
+        tame_version_check
+      end
       keep_snapshot
-      tame_version_check
+    end
+
+    # Free memory quietly while the player stands still on Ruby 1.8, reducing multi-second GC pauses on map changes.
+    def idle_gc_tick
+      @idle_frames ||= 0
+      @last_gc_at ||= Time.now
+      busy = false
+      if defined?(Input)
+        busy = true if (Input.dir4 != 0 rescue false)
+        busy = true if (Input.press?(Input::C) || Input.press?(Input::B) rescue false)
+      end
+      if !busy && defined?($game_player) && $game_player
+        busy = true if ($game_player.moving? rescue false)
+      end
+      if !busy && defined?($game_temp) && $game_temp
+        busy = true if (($game_temp.in_battle || $game_temp.message_window_showing || $game_temp.player_transferring) rescue false)
+      end
+      if busy
+        @idle_frames = 0
+      else
+        @idle_frames += 1
+        if @idle_frames >= 180 && (Time.now - @last_gc_at) >= 20
+          @idle_frames = 0
+          @last_gc_at = Time.now
+          GC.start
+        end
+      end
+    rescue Exception
     end
   end
 end

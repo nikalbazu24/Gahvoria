@@ -751,6 +751,252 @@ class AppState(private val activity: Activity) {
     }
 
     fun installReady(s: UpdateState.Ready) = AppUpdater.install(activity, s.apk)
+
+    // ---------------------------------------------------------------- v2: library view, controller, compat, cover editor, safe updater
+
+    var libraryView by mutableStateOf(settings.libraryView)
+        private set
+
+    fun chooseLibraryView(mode: String) {
+        val next = if (mode == "grid") "grid" else "showcase"
+        settings.libraryView = next
+        libraryView = next
+    }
+
+    var controllerVersion by mutableIntStateOf(0)
+        private set
+
+    fun controllerGlobal(): io.github.nikalbazu24.gahvoria.core.ControllerProfile {
+        controllerVersion
+        return io.github.nikalbazu24.gahvoria.core.ControllerProfile.decode(settings.controllerGlobal)
+    }
+
+    fun saveControllerGlobal(profile: io.github.nikalbazu24.gahvoria.core.ControllerProfile) {
+        settings.controllerGlobal = if (profile.isDefault) "" else profile.encode()
+        controllerVersion++
+    }
+
+    fun hasGameController(g: Game): Boolean {
+        controllerVersion
+        return settings.controllerGame(g.path).isNotEmpty()
+    }
+
+    fun controllerFor(g: Game): io.github.nikalbazu24.gahvoria.core.ControllerProfile {
+        controllerVersion
+        return io.github.nikalbazu24.gahvoria.core.ControllerProfile.decode(settings.effectiveController(g.path))
+    }
+
+    fun saveControllerGame(g: Game, profile: io.github.nikalbazu24.gahvoria.core.ControllerProfile) {
+        settings.setControllerGame(g.path, profile.encode())
+        controllerVersion++
+    }
+
+    fun clearControllerGame(g: Game) {
+        settings.setControllerGame(g.path, "")
+        controllerVersion++
+        say("El mando de ${g.title} ahora usa tu perfil global.", NoticeKind.INFO)
+    }
+
+    var compatVersion by mutableIntStateOf(0)
+        private set
+
+    fun compatFor(g: Game): io.github.nikalbazu24.gahvoria.core.GameCompat {
+        compatVersion
+        return io.github.nikalbazu24.gahvoria.core.GameCompat.decode(settings.compat(g.path), defaultPureRmxp = !g.essentials)
+    }
+
+    fun saveCompat(g: Game, compat: io.github.nikalbazu24.gahvoria.core.GameCompat) {
+        settings.setCompat(g.path, compat.encode())
+        compatVersion++
+    }
+
+    fun regenerateCache(g: Game) {
+        worker.execute {
+            val cleared = Launcher.clearCache(activity, g)
+            settings.setRetried(g.path, false)
+            activity.runOnUiThread {
+                say(
+                    if (cleared) "Caché regenerada para ${g.title}. Se volverá a crear limpia al abrirlo."
+                    else "La caché de ${g.title} ya estaba limpia.",
+                    NoticeKind.OK,
+                )
+            }
+        }
+    }
+
+    fun renameGame(g: Game, newTitle: String) {
+        val clean = newTitle.trim()
+        if (clean.isEmpty() || clean == g.title) return
+        changeGame(g.path) { it.copy(title = clean) }
+        refreshShortcuts()
+        say("Nombre actualizado a «$clean».", NoticeKind.OK)
+    }
+
+    fun pinToHome(g: Game) {
+        worker.execute {
+            val bmp = covers.peek(g)
+            activity.runOnUiThread {
+                val ok = Launcher.pinToHome(activity, g, bmp)
+                if (ok) say("Acceso directo solicitado para tu pantalla de inicio.", NoticeKind.OK)
+                else say("Tu launcher no soporta accesos fijados directamente. Usa Ajustes → Archivos y accesos.", NoticeKind.WARN)
+            }
+        }
+    }
+
+    // ---- Cover editor
+
+    var coverEditorFor by mutableStateOf<Game?>(null)
+
+    fun coverCropFor(g: Game) = io.github.nikalbazu24.gahvoria.core.CoverCrop.decode(settings.coverCrop(g.path))
+
+    fun decodeCoverUri(uri: Uri, onResult: (android.graphics.Bitmap?) -> Unit) {
+        worker.execute {
+            val bmp = runCatching {
+                covers.decodeStream { activity.contentResolver.openInputStream(uri) }
+            }.getOrNull()
+            activity.runOnUiThread { onResult(bmp) }
+        }
+    }
+
+    fun saveCustomCover(g: Game, bitmap: android.graphics.Bitmap, crop: io.github.nikalbazu24.gahvoria.core.CoverCrop, newTitle: String? = null) {
+        worker.execute {
+            val ok = runCatching {
+                covers.saveCustom(g, bitmap, crop)
+                settings.setCoverCrop(g.path, crop.encode())
+            }.isSuccess
+            activity.runOnUiThread {
+                if (newTitle != null && newTitle.trim().isNotEmpty() && newTitle.trim() != g.title) {
+                    changeGame(g.path) { it.copy(title = newTitle.trim()) }
+                    refreshShortcuts()
+                }
+                coverVersion++
+                coverEditorFor = null
+                say(if (ok) "Carátula personalizada guardada." else "No pude guardar la carátula.", if (ok) NoticeKind.OK else NoticeKind.ERROR)
+            }
+        }
+    }
+
+    fun clearCustomCover(g: Game) {
+        worker.execute {
+            covers.clearCustom(g)
+            settings.setCoverCrop(g.path, "")
+            activity.runOnUiThread {
+                coverVersion++
+                coverEditorFor = null
+                say("Carátula restaurada a automática.", NoticeKind.OK)
+            }
+        }
+    }
+
+    // ---- Safe in-place game updater
+
+    var updatingGame by mutableStateOf<Game?>(null)
+    var updatePick by mutableStateOf<ZipPick?>(null)
+
+    fun startUpdateGame(g: Game) {
+        updatePick = null
+        updatingGame = g
+    }
+
+    fun pickUpdateArchive(uri: Uri) {
+        updatePick = null
+        val name = displayName(uri)
+        worker.execute {
+            val kind = runCatching { io.github.nikalbazu24.gahvoria.data.Archives.kindOf(activity, uri) }
+                .getOrDefault(io.github.nikalbazu24.gahvoria.core.ArchiveKind.UNKNOWN)
+            val pick = if (kind == io.github.nikalbazu24.gahvoria.core.ArchiveKind.UNKNOWN) {
+                ZipPick(uri, name, null, "Ese archivo no es un .zip, .7z ni .rar válido.", kind)
+            } else runCatching {
+                val src = io.github.nikalbazu24.gahvoria.data.Archives.open(activity, uri, kind)
+                val names = ZipInstaller.listNames(src)
+                ZipInstaller.plan(names) to ZipInstaller.whyNot(names)
+            }.fold(
+                { (plan, why) -> ZipPick(uri, name, plan, if (plan == null) why else null, kind) },
+                { ZipPick(uri, name, null, it.message?.takeIf { m -> m.isNotBlank() } ?: "No pude leer ese archivo.", kind) },
+            )
+            activity.runOnUiThread { updatePick = pick }
+        }
+    }
+
+    fun applyGameUpdate(backupFirst: Boolean) {
+        val g = updatingGame ?: return
+        val pick = updatePick ?: return
+        val plan = pick.plan ?: return
+        if (!hasAccess) { say("Primero da acceso a tus archivos.", NoticeKind.WARN, "Dar acceso") { askAccess() }; return }
+        if (zipProgress != null) return
+        updatingGame = null
+        updatePick = null
+        zipProgress = "Preparando actualización…"
+        val name = pick.name
+        io.github.nikalbazu24.gahvoria.data.InstallService.start(activity, "Actualizando ${g.title}…")
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            runCatching { activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41) }
+        Thread({
+            val result = runCatching {
+                val dest = File(g.path)
+                val saves = saveDir(g)
+                var backedUp = 0
+                if (backupFirst && io.github.nikalbazu24.gahvoria.core.Saves.list(saves).isNotEmpty()) {
+                    val bDir = File(Storage.root(), "Gahvoria/Respaldos").also { it.mkdirs() }
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
+                    val bFile = File(bDir, "${io.github.nikalbazu24.gahvoria.core.Saves.safeName(g.title)}-$stamp.zip")
+                    bFile.outputStream().use { out -> backedUp = SaveBackup.export(saves, out, g.title) }
+                }
+                val src = io.github.nikalbazu24.gahvoria.data.Archives.open(activity, pick.uri, pick.kind)
+                val r = io.github.nikalbazu24.gahvoria.core.GameUpdater.apply(src, plan, dest) { c ->
+                    io.github.nikalbazu24.gahvoria.data.InstallService.progress(activity, "Actualizando ${g.title}: $c de ${plan.files}", c, plan.files)
+                    activity.runOnUiThread { zipProgress = "Actualizando ${g.title}… $c de ${plan.files} archivos" }
+                }
+                Launcher.clearCache(activity, g)
+                Triple(r, backedUp, dest)
+            }
+            io.github.nikalbazu24.gahvoria.data.InstallService.finish(
+                activity,
+                result.fold(
+                    { (r, _, _) -> "${g.title} actualizado (${r.updatedFiles} archivos). Tus partidas siguen intactas." },
+                    { "No pude actualizar ${g.title} ($name)." },
+                ),
+            )
+            activity.runOnUiThread {
+                zipProgress = null
+                result.onSuccess { (r, backedUp, _) ->
+                    profileTick++
+                    coverVersion++
+                    refreshCovers()
+                    refreshShortcuts()
+                    val backupNote = if (backedUp > 0) " Respaldé $backedUp partidas en Gahvoria/Respaldos." else ""
+                    say("${g.title} actualizado (${r.updatedFiles} archivos) y caché regenerada.$backupNote", NoticeKind.OK)
+                }.onFailure {
+                    say("No pude actualizar ${g.title}: " + (it.message ?: "error desconocido"), NoticeKind.ERROR)
+                }
+            }
+        }, "GahvoriaUpdate").start()
+    }
+
+    // ---- Automatic save discovery from JoiPlay, Kirin, Navia XP, Essentia
+
+    fun discoverEmulatorSaves(g: Game, onFound: (List<io.github.nikalbazu24.gahvoria.core.EmulatorSaves.FoundSource>) -> Unit) {
+        if (!hasAccess) { onFound(emptyList()); return }
+        worker.execute {
+            val found = runCatching {
+                io.github.nikalbazu24.gahvoria.core.EmulatorSaves.discover(
+                    Storage.root(), g.title, File(g.path).name, excludeDir = saveDir(g)
+                )
+            }.getOrDefault(emptyList())
+            activity.runOnUiThread { onFound(found) }
+        }
+    }
+
+    fun offerEmulatorFolder(g: Game, src: io.github.nikalbazu24.gahvoria.core.EmulatorSaves.FoundSource) {
+        val dir = saveDir(g)
+        worker.execute {
+            val items = runCatching { SaveBackup.readFolder(src.folder) }.getOrDefault(emptyList())
+            activity.runOnUiThread {
+                if (items.isEmpty()) say("No encontré partidas en esa carpeta de ${src.emulator}.", NoticeKind.WARN)
+                else importOffer = ImportOffer(g, items, SaveBackup.conflicts(items, dir), src.emulator)
+            }
+        }
+    }
 }
 
 /** Survives the screen turning (the activity is recreated) but not the app closing: the animation shows once per start. */

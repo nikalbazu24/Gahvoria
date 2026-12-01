@@ -19,6 +19,7 @@ import java.security.MessageDigest
  */
 class Covers(context: Context, private val online: () -> Boolean) {
     private val dir = File(context.cacheDir, "covers").apply { mkdirs() }
+    private val customDir = File(context.filesDir, "custom_covers").apply { mkdirs() }
     private val memory = object : LruCache<String, Bitmap>(16 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
@@ -27,40 +28,69 @@ class Covers(context: Context, private val online: () -> Boolean) {
     private fun key(g: Game): String =
         MessageDigest.getInstance("SHA-1").digest(g.path.toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
 
+    private fun customFile(g: Game) = File(customDir, "${key(g)}.custom.jpg")
+
     /** The best copy already in memory or on disk (no network, no folder scan). Fast enough to call while drawing. */
     fun peek(g: Game): Bitmap? {
         val k = key(g)
-        return image(File(dir, "$k.web.jpg")) ?: image(File(dir, "$k.local.jpg"))
+        return image(customFile(g)) ?: image(File(dir, "$k.web.jpg")) ?: image(File(dir, "$k.local.jpg"))
     }
 
     /** The file of the best cover copy (for the game screen's loading background), or null. */
     fun bestFile(g: Game): File? {
         val k = key(g)
-        return listOf(File(dir, "$k.web.jpg"), File(dir, "$k.local.jpg")).firstOrNull { it.exists() }
+        return listOf(customFile(g), File(dir, "$k.web.jpg"), File(dir, "$k.local.jpg")).firstOrNull { it.exists() }
     }
 
     /** Who made the image, when it came from the Internet ("Imagen: EricLostie · Whack a Hack!"). */
     fun credit(g: Game): String? {
         val k = key(g)
-        if (!File(dir, "$k.web.jpg").exists()) return null
+        if (customFile(g).exists() || !File(dir, "$k.web.jpg").exists()) return null
         return runCatching { File(dir, "$k.web.txt").readText().trim() }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
     fun source(g: Game): Source {
         val k = key(g)
         return when {
+            customFile(g).exists() -> Source.CUSTOM
             File(dir, "$k.web.jpg").exists() -> Source.WEB
             File(dir, "$k.local.jpg").exists() -> Source.FOLDER
             else -> Source.NONE
         }
     }
 
-    enum class Source { WEB, FOLDER, NONE }
+    enum class Source { CUSTOM, WEB, FOLDER, NONE }
+
+    /** Renders a 600x800 3:4 custom cover using [crop] and saves it persistently in filesDir. */
+    fun saveCustom(g: Game, src: Bitmap, crop: io.github.nikalbazu24.gahvoria.core.CoverCrop) {
+        val outW = 600
+        val outH = 800
+        val canvasBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(canvasBmp)
+        canvas.drawColor(crop.bgArgb.toInt())
+        val r = io.github.nikalbazu24.gahvoria.core.CoverCrop.destRect(src.width, src.height, outW, outH, crop)
+        val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG)
+        canvas.drawBitmap(src, null, android.graphics.Rect(r.left, r.top, r.right, r.bottom), paint)
+        val out = customFile(g)
+        save(canvasBmp, out)
+        memory.evictAll()
+    }
+
+    /** Removes the player's custom cover so Gahvoria falls back to web/folder/drawn cover. */
+    fun clearCustom(g: Game) {
+        customFile(g).delete()
+        memory.evictAll()
+    }
+
+    /** Decodes a user-chosen image stream safely scaled for editing. */
+    fun decodeStream(open: () -> java.io.InputStream?): Bitmap? = decodeScaled { opts ->
+        open()?.use { BitmapFactory.decodeStream(it, null, opts) }
+    }
 
     /** Like [peek] but only from memory: instant, never reads the disk. */
     fun peekMemory(g: Game): Bitmap? {
         val k = key(g)
-        return image(File(dir, "$k.web.jpg"), false) ?: image(File(dir, "$k.local.jpg"), false)
+        return image(customFile(g), false) ?: image(File(dir, "$k.web.jpg"), false) ?: image(File(dir, "$k.local.jpg"), false)
     }
 
     private fun image(f: File, decode: Boolean = true): Bitmap? {
@@ -172,6 +202,10 @@ class Covers(context: Context, private val online: () -> Boolean) {
         dir.listFiles()?.forEach { f ->
             val k = f.name.substringBefore('.')
             if (f.name != "catalog.json" && k !in keys) f.delete()
+        }
+        customDir.listFiles()?.forEach { f ->
+            val k = f.name.substringBefore('.')
+            if (k !in keys) f.delete()
         }
     }
 

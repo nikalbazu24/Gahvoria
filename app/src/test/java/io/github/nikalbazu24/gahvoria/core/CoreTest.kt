@@ -647,4 +647,103 @@ class CoreTest {
         assertTrue(!ErrorDiagnosis.engineClash("undefined method `foo' for nil:NilClass", modernEngine = true))
         assertTrue(!ErrorDiagnosis.engineClash("No such file or directory - Data/Animations.rxdata", modernEngine = true))
     }
+
+    @Test fun controllerProfileEncodesBindingsAndCombosSafely() {
+        val custom = ControllerProfile.DEFAULT
+            .withBinding(GamepadButtonId.L2, BindTarget.TURBO)
+            .withBinding(GamepadButtonId.R2, BindTarget.AUTOFIRE)
+            .withCombo(ButtonCombo(GamepadButtonId.L1, GamepadButtonId.X, BindTarget.F8))
+        val restored = ControllerProfile.decode(custom.encode())
+        assertEquals(BindTarget.TURBO, restored.targetFor(GamepadButtonId.L2))
+        assertEquals(BindTarget.AUTOFIRE, restored.targetFor(GamepadButtonId.R2))
+        assertTrue(restored.combos.any { it.first == GamepadButtonId.L1 && it.second == GamepadButtonId.X && it.target == BindTarget.F8 })
+        // Duplicate combo pair replaces previous entry rather than stacking duplicates
+        val replaced = restored.withCombo(ButtonCombo(GamepadButtonId.X, GamepadButtonId.L1, BindTarget.F9))
+        assertEquals(1, replaced.combos.count { setOf(it.first, it.second) == setOf(GamepadButtonId.L1, GamepadButtonId.X) })
+        assertEquals(BindTarget.F9, replaced.combos.first { setOf(it.first, it.second) == setOf(GamepadButtonId.L1, GamepadButtonId.X) }.target)
+        // Garbage input falls back cleanly to defaults, while explicit empty combo list stays empty
+        assertEquals(ControllerProfile.DEFAULT, ControllerProfile.decode("broken|c:invalid+foo=bar"))
+        assertTrue(ControllerProfile.decode(ControllerProfile(combos = emptyList()).encode()).combos.isEmpty())
+    }
+
+    @Test fun gameUpdaterReplacesGameFilesWhileProtectingSaves() {
+        val dest = folder("Game.ini", "Data/Scripts.rxdata", "Game.rxdata", "Save2.rxdata", "LastSave.dat", "Screenshots/cap.png")
+        File(dest, "Game.ini").writeText("old-ini")
+        File(dest, "Game.rxdata").writeText("player-save-data")
+        File(dest, "Save2.rxdata").writeText("second-slot")
+        File(dest, "LastSave.dat").writeText("2\nfalse")
+
+        val zipBytes = java.io.ByteArrayOutputStream().apply {
+            java.util.zip.ZipOutputStream(this).use { z ->
+                fun put(name: String, body: String) {
+                    z.putNextEntry(java.util.zip.ZipEntry(name))
+                    z.write(body.toByteArray())
+                    z.closeEntry()
+                }
+                put("GameV2/Game.ini", "new-ini-v2")
+                put("GameV2/Data/Scripts.rxdata", "new-scripts")
+                put("GameV2/Game.rxdata", "accidental-author-save")
+                put("GameV2/LastSave.dat", "author-lastsave")
+            }
+        }.toByteArray()
+
+        val plan = ZipInstaller.plan(ZipInstaller.listNames(zipBytes.inputStream()))!!
+        val res = GameUpdater.apply(ZipSource { zipBytes.inputStream() }, plan, dest)
+        assertEquals(2, res.updatedFiles)
+        assertEquals(2, res.preservedFiles)
+        assertEquals("new-ini-v2", File(dest, "Game.ini").readText())
+        assertEquals("new-scripts", File(dest, "Data/Scripts.rxdata").readText())
+        assertEquals("player-save-data", File(dest, "Game.rxdata").readText())
+        assertEquals("second-slot", File(dest, "Save2.rxdata").readText())
+        assertEquals("2\nfalse", File(dest, "LastSave.dat").readText())
+        assertTrue(File(dest, "Screenshots/cap.png").isFile)
+    }
+
+    @Test fun coverCropClampsEncodesAndComputesDestRect() {
+        val c = CoverCrop(zoom = 9.0f, offsetX = -2.0f, offsetY = 0.25f, bgArgb = 0xFF2A193DL)
+        val decoded = CoverCrop.decode(c.encode())
+        assertEquals(CoverCrop.MAX_ZOOM, decoded.zoom, 0.01f)
+        assertEquals(-0.5f, decoded.offsetX, 0.01f)
+        assertEquals(0.25f, decoded.offsetY, 0.01f)
+        assertEquals(0xFF2A193DL, decoded.bgArgb)
+
+        val rect = CoverCrop.destRect(1200, 800, 600, 800, CoverCrop(zoom = 1f, offsetX = 0f, offsetY = 0f))
+        assertEquals(1200, rect.width)
+        assertEquals(800, rect.height)
+        assertEquals(-300, rect.left)
+        assertEquals(0, rect.top)
+    }
+
+    @Test fun emulatorSavesDiscoversKirinNaviaAndJoiPlayFolders() {
+        val root = Files.createTempDirectory("storage").toFile()
+        File(root, "Kirin/saves/Pokemon Anil/Game.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+        File(root, "NaviaXP/saves/Pokemon Anil/Save1.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+        File(root, "NaviaXP/saves/Pokemon Anil/Save2.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+        File(root, "JoiPlay/games/OtherGame/Game.rxdata").apply { parentFile?.mkdirs(); writeText("save") }
+
+        val found = EmulatorSaves.discover(root, "Pokémon Añil", "Pokemon_Anil")
+        assertEquals(2, found.size)
+        assertEquals("Navia XP", found[0].emulator)
+        assertEquals(2, found[0].saveCount)
+        assertEquals("Kirin", found[1].emulator)
+        assertEquals(1, found[1].saveCount)
+    }
+
+    @Test fun gameCompatRoundTripsAndRespectsPureRmxpDefault() {
+        val c = GameCompat(
+            orientation = GameCompat.ORIENT_PORTRAIT,
+            diagonal = true,
+            haptics = false,
+            touchMouse = false,
+            pathCache = false,
+            idleGc = false,
+            pureRmxp = true,
+            textPatch = true,
+            adrenoSafe = true,
+            showFps = true,
+        )
+        assertEquals(c, GameCompat.decode(c.encode()))
+        assertTrue(GameCompat.decode("", defaultPureRmxp = true).pureRmxp)
+        assertFalse(GameCompat.decode("", defaultPureRmxp = false).pureRmxp)
+    }
 }

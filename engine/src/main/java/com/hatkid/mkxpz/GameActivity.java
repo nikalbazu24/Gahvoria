@@ -83,6 +83,19 @@ public class GameActivity extends SDLActivity
     public static final String EXTRA_FILTER = "gahvoria.FILTER";
     /** Lean-back angle in degrees (0 to 60) of the experimental 2.5D / 3D effect; 0 = flat. */
     public static final String EXTRA_TILT = "gahvoria.TILT";
+    /** Physical controller remapping + combos spec (core/ControllerMap). */
+    public static final String EXTRA_CONTROLLER_MAP = "gahvoria.CONTROLLER_MAP";
+    /** Screen orientation: "landscape", "portrait" or "auto". */
+    public static final String EXTRA_ORIENTATION = "gahvoria.ORIENTATION";
+    public static final String EXTRA_DIAGONAL = "gahvoria.DIAGONAL";
+    public static final String EXTRA_HAPTICS = "gahvoria.HAPTICS";
+    public static final String EXTRA_TOUCH_MOUSE = "gahvoria.TOUCH_MOUSE";
+    public static final String EXTRA_PATH_CACHE = "gahvoria.PATH_CACHE";
+    public static final String EXTRA_IDLE_GC = "gahvoria.IDLE_GC";
+    public static final String EXTRA_PURE_RMXP = "gahvoria.PURE_RMXP";
+    public static final String EXTRA_TEXT_PATCH = "gahvoria.TEXT_PATCH";
+    public static final String EXTRA_ADRENO_SAFE = "gahvoria.ADRENO_SAFE";
+    public static final String EXTRA_SHOW_FPS = "gahvoria.SHOW_FPS";
 
     public static final String ENGINE_MODERN = "modern";
     public static final String ENGINE_CLASSIC = "classic";
@@ -105,9 +118,17 @@ public class GameActivity extends SDLActivity
     private boolean mTouch = true;
     private final Gamepad mGamepad = new Gamepad();
     private boolean mPadHidden;
-    private TextView mKeyboardButton;
+    private boolean mPadManuallyHidden;
+    private LinearLayout mQuickBar;
+    private TextView mSpeedBtn;
+    private TextView mAutoBtn;
+    private TextView mEyeBtn;
+    private int mSpeed = 1;
+    private File mCmdFile;
+    private File mShotsDir;
     private FutureTask<File> mTrust;
     private Dialog mExit;
+    private Dialog mQuickMenu;
     private Look mLook;
     private String mTitle = "";
 
@@ -133,11 +154,45 @@ public class GameActivity extends SDLActivity
         return new File(c.getApplicationInfo().nativeLibraryDir, "libmkxp-z-legacy.so").isFile();
     }
 
+    /** Clears compiled script cache for [game] so the next launch rebuilds it cleanly. */
+    public static boolean clearGameCache(Context c, File game)
+    {
+        if (c == null || game == null) return false;
+        String hash = digest(game.getAbsolutePath());
+        File scriptsRoot = new File(c.getCacheDir(), "scripts");
+        boolean removed = false;
+        File[] versions = scriptsRoot.listFiles();
+        if (versions != null) {
+            for (File v : versions) {
+                File target = new File(v, hash);
+                if (target.exists() && deleteRecursive(target)) removed = true;
+            }
+        }
+        return removed;
+    }
+
+    private static boolean deleteRecursive(File f)
+    {
+        if (f.isDirectory()) {
+            File[] children = f.listFiles();
+            if (children != null) for (File ch : children) deleteRecursive(ch);
+        }
+        return f.delete();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState)
     {
         long loadingStarted = SystemClock.elapsedRealtime();
         Intent i = getIntent();
+        String orient = i == null ? null : i.getStringExtra(EXTRA_ORIENTATION);
+        if ("portrait".equals(orient)) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
+        } else if ("auto".equals(orient)) {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR);
+        } else {
+            setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        }
         mLook = new Look(this, i == null ? null : i.getIntArrayExtra(EXTRA_COLORS));
         String path = i == null ? null : i.getStringExtra(EXTRA_GAME_PATH);
         String givenTitle = i == null ? null : i.getStringExtra(EXTRA_TITLE);
@@ -162,22 +217,26 @@ public class GameActivity extends SDLActivity
         }
         if (mLayout == null) return;
 
+        Gamepad.sHaptics = i == null || i.getBooleanExtra(EXTRA_HAPTICS, true);
         GamepadConfig config = new GamepadConfig();
+        config.diagonalMovement = i != null && i.getBooleanExtra(EXTRA_DIAGONAL, false);
         mGamepad.init(config, !mTouch);
+        mGamepad.setControllerSpec(i == null ? null : i.getStringExtra(EXTRA_CONTROLLER_MAP));
         mGamepad.setOnKeyDownListener(k -> SDLActivity.onNativeKeyDown(k));
         mGamepad.setOnKeyUpListener(k -> SDLActivity.onNativeKeyUp(k));
+        mGamepad.setOnActionListener(this::handleControllerAction);
         mGamepad.setLayout(i == null ? null : i.getStringExtra(EXTRA_PAD));
         if (mTouch) mGamepad.attachTo(this, mLayout);
         mPadHidden = !mTouch;
 
         sFps = new TextView(this);
-        sFps.setTextColor(Color.argb(150, 255, 255, 255));
+        sFps.setTextColor(Color.argb(180, 255, 255, 255));
         sFps.setTextSize(12);
         sFps.setPadding(24, 16, 0, 0);
         sFps.setVisibility(View.GONE);
         mLayout.addView(sFps, new RelativeLayout.LayoutParams(-2, -2));
 
-        if (mTouch) addKeyboardButton();
+        addQuickBar();
 
         sScreen = new LoadingScreen(this, mLook, mTitle, i.getStringExtra(EXTRA_INFO), i.getStringExtra(EXTRA_COVER), loadingStarted, new LoadingScreen.Host()
         {
@@ -241,7 +300,8 @@ public class GameActivity extends SDLActivity
             setenv("ESSENTIA_DATA_DIR", saveDir.getAbsolutePath());
             String screen = i.getStringExtra(EXTRA_SCREEN);
             setenv("ESSENTIA_SCREEN_MODE", screen == null || screen.isEmpty() ? SCREEN_ORIGINAL : screen);
-            setenv("ESSENTIA_ORIENTATION", "landscape");
+            String orient = i.getStringExtra(EXTRA_ORIENTATION);
+            setenv("ESSENTIA_ORIENTATION", orient == null || orient.isEmpty() ? "landscape" : orient);
             setenv("ESSENTIA_WIDE_BATTLES", SCREEN_WIDE_FULL.equals(screen) ? "1" : "0");
             // The wide picture takes the shape of this screen (a 16:9 console, a 20:9 phone...)
             android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
@@ -250,6 +310,36 @@ public class GameActivity extends SDLActivity
             String filter = i.getStringExtra(EXTRA_FILTER);
             setenv("ESSENTIA_FILTER", filter == null ? "" : filter);
             setenv("ESSENTIA_TILT", String.valueOf(Math.max(0, Math.min(60, i.getIntExtra(EXTRA_TILT, 0)))));
+            setenv("ESSENTIA_DIAGONAL", i.getBooleanExtra(EXTRA_DIAGONAL, false) ? "1" : "0");
+            setenv("ESSENTIA_TOUCH_MOUSE", i.getBooleanExtra(EXTRA_TOUCH_MOUSE, true) ? "1" : "0");
+            setenv("ESSENTIA_PATH_CACHE", i.getBooleanExtra(EXTRA_PATH_CACHE, true) ? "1" : "0");
+            setenv("ESSENTIA_IDLE_GC", i.getBooleanExtra(EXTRA_IDLE_GC, true) ? "1" : "0");
+            setenv("ESSENTIA_PURE_RMXP", i.getBooleanExtra(EXTRA_PURE_RMXP, false) ? "1" : "0");
+            setenv("ESSENTIA_NO_TEXT_CACHE", i.getBooleanExtra(EXTRA_TEXT_PATCH, false) ? "1" : "0");
+            setenv("ESSENTIA_SHOW_FPS", i.getBooleanExtra(EXTRA_SHOW_FPS, false) ? "1" : "0");
+            if (i.getBooleanExtra(EXTRA_ADRENO_SAFE, false)) {
+                setenv("ESSENTIA_SUBIMAGE_FIX", "1");
+                setenv("ESSENTIA_ENABLE_BLITTING", "0");
+            } else {
+                setenv("ESSENTIA_SUBIMAGE_FIX", "");
+                setenv("ESSENTIA_ENABLE_BLITTING", "");
+            }
+            // Live action channel (Turbo speed, screenshots) read by essentia_actions.rb
+            File cmdDir = new File(getCacheDir(), "cmd");
+            //noinspection ResultOfMethodCallIgnored
+            cmdDir.mkdirs();
+            mCmdFile = new File(cmdDir, "actions.cmd");
+            //noinspection ResultOfMethodCallIgnored
+            mCmdFile.delete();
+            File ackFile = new File(cmdDir, "actions.ack");
+            //noinspection ResultOfMethodCallIgnored
+            ackFile.delete();
+            mShotsDir = new File(saveDir, "Screenshots");
+            //noinspection ResultOfMethodCallIgnored
+            mShotsDir.mkdirs();
+            setenv("ESSENTIA_CMD_FILE", mCmdFile.getAbsolutePath());
+            setenv("ESSENTIA_ACK_FILE", ackFile.getAbsolutePath());
+            setenv("ESSENTIA_SHOTS_DIR", mShotsDir.getAbsolutePath());
             startTranslator(i);
             setenv("ESSENTIA_LANG", Locale.getDefault().getLanguage());
             File errorFile = new File(getFilesDir(), "last_error.txt");
@@ -413,31 +503,163 @@ public class GameActivity extends SDLActivity
         return new String[]{};
     }
 
-    // ------------------------------------------------------------ input
+    // ------------------------------------------------------------ input & quick bar
 
-    /**
-     * A small keyboard button (top right) for typing in the game: names, codes, searches. It opens the phone's keyboard
-     * through SDL, which sends both the key presses (for games that read keys) and the text (for games that read text).
-     */
-    private void addKeyboardButton()
+    private TextView quickChip(String label, String desc, View.OnClickListener click)
     {
         TextView b = new TextView(this);
-        b.setText("⌨");
-        b.setTextSize(20);
+        b.setText(label);
+        b.setTextSize(12);
+        b.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
         b.setGravity(Gravity.CENTER);
         b.setTextColor(mLook.ink);
-        b.setBackground(mLook.box(Look.withAlpha(mLook.bg2, 0xB0), 14, mLook.line));
-        b.setAlpha(0.7f);
+        b.setBackground(mLook.box(Look.withAlpha(mLook.bg2, 0xB8), 12, mLook.line));
+        b.setPadding(mLook.dp(9), mLook.dp(7), mLook.dp(9), mLook.dp(7));
         b.setFocusable(false);
-        b.setContentDescription("Teclado");
-        b.setOnClickListener(v -> toggleKeyboard());
-        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(mLook.dp(44), mLook.dp(44));
+        b.setContentDescription(desc);
+        b.setOnClickListener(click);
+        return b;
+    }
+
+    /** Compact top-right quick bar: Turbo, Auto Fire, Hide/Show touch controls, Keyboard and Quick Menu. */
+    private void addQuickBar()
+    {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setAlpha(mTouch ? 0.78f : 0.45f);
+
+        int gap = mLook.dp(6);
+        mSpeedBtn = quickChip("⚡1x", "Velocidad Turbo", v -> cycleSpeed());
+        mAutoBtn = quickChip("∞", "Auto Fire", v -> toggleAutoFire());
+        TextView kbBtn = quickChip("⌨", "Teclado", v -> toggleKeyboard());
+        TextView menuBtn = quickChip("≡", "Menú rápido", v -> openQuickMenu());
+
+        LinearLayout.LayoutParams lpChip = new LinearLayout.LayoutParams(-2, -2);
+        lpChip.leftMargin = gap;
+        bar.addView(mSpeedBtn, new LinearLayout.LayoutParams(-2, -2));
+        bar.addView(mAutoBtn, lpChip);
+        if (mTouch) {
+            mEyeBtn = quickChip("👁", "Ocultar o mostrar controles", v -> toggleTouchVisibility());
+            bar.addView(mEyeBtn, lpChip);
+        }
+        bar.addView(kbBtn, lpChip);
+        bar.addView(menuBtn, lpChip);
+
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(-2, -2);
         lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
         lp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
-        lp.topMargin = mLook.dp(12);
-        lp.rightMargin = mLook.dp(12);
-        mLayout.addView(b, lp);
-        mKeyboardButton = b;
+        lp.topMargin = mLook.dp(10);
+        lp.rightMargin = mLook.dp(10);
+        mLayout.addView(bar, lp);
+        mQuickBar = bar;
+        refreshQuickBar();
+    }
+
+    private void refreshQuickBar()
+    {
+        if (mSpeedBtn != null) {
+            mSpeedBtn.setText("⚡" + mSpeed + "x");
+            mSpeedBtn.setTextColor(mSpeed > 1 ? mLook.onAccent : mLook.ink);
+            mSpeedBtn.setBackground(mSpeed > 1
+                ? mLook.box(mLook.accent, 12, mLook.accent)
+                : mLook.box(Look.withAlpha(mLook.bg2, 0xB8), 12, mLook.line));
+        }
+        if (mAutoBtn != null) {
+            boolean af = mGamepad.isAutoFire();
+            mAutoBtn.setTextColor(af ? mLook.onAccent : mLook.ink);
+            mAutoBtn.setBackground(af
+                ? mLook.box(mLook.accent, 12, mLook.accent)
+                : mLook.box(Look.withAlpha(mLook.bg2, 0xB8), 12, mLook.line));
+        }
+        if (mEyeBtn != null) {
+            mEyeBtn.setAlpha(mPadManuallyHidden ? 0.55f : 1f);
+        }
+    }
+
+    private void sendEngineCommand(String cmd)
+    {
+        if (mCmdFile == null) return;
+        new Thread(() -> {
+            try (FileWriter w = new FileWriter(mCmdFile, true)) {
+                w.write(cmd + "\n");
+            } catch (Exception e) {
+                Log.w(TAG, "Could not send engine command: " + cmd, e);
+            }
+        }, "GahvoriaCmd").start();
+    }
+
+    private void cycleSpeed()
+    {
+        mSpeed = (mSpeed >= 4) ? 1 : (mSpeed + 1);
+        sendEngineCommand("speed " + mSpeed);
+        refreshQuickBar();
+        notice(mSpeed == 1 ? "Velocidad normal (1x)" : "Turbo " + mSpeed + "x", mSpeed > 1 ? mLook.accent : mLook.ok);
+    }
+
+    private void toggleAutoFire()
+    {
+        boolean next = !mGamepad.isAutoFire();
+        mGamepad.setAutoFire(next);
+        refreshQuickBar();
+        notice(next ? "Auto Fire activado" : "Auto Fire apagado", next ? mLook.accent : mLook.muted);
+    }
+
+    private void toggleTouchVisibility()
+    {
+        if (!mTouch) return;
+        mPadManuallyHidden = !mPadManuallyHidden;
+        if (mPadManuallyHidden) {
+            mGamepad.hideView();
+            mPadHidden = true;
+            notice("Controles táctiles ocultos", mLook.muted);
+        } else {
+            mGamepad.showView();
+            mPadHidden = false;
+            notice("Controles táctiles visibles", mLook.ok);
+        }
+        refreshQuickBar();
+    }
+
+    private void takeScreenshot()
+    {
+        sendEngineCommand("shot");
+        notice("Captura guardada en Screenshots.", mLook.ok);
+    }
+
+    private void openQuickMenu()
+    {
+        if (mQuickMenu != null && mQuickMenu.isShowing()) return;
+        mQuickMenu = new QuickMenuDialog(this, mLook, mTitle, new QuickMenuDialog.Host()
+        {
+            @Override public int speed() { return mSpeed; }
+            @Override public boolean autoFire() { return mGamepad.isAutoFire(); }
+            @Override public boolean touchEnabled() { return mTouch; }
+            @Override public boolean touchVisible() { return !mPadHidden; }
+            @Override public void cycleSpeed() { GameActivity.this.cycleSpeed(); }
+            @Override public void toggleAutoFire() { GameActivity.this.toggleAutoFire(); }
+            @Override public void toggleTouchVisibility() { GameActivity.this.toggleTouchVisibility(); }
+            @Override public void openKeyboard() { toggleKeyboard(); }
+            @Override public void screenshot() { takeScreenshot(); }
+            @Override public void exitGame() { askExit(); }
+        });
+        mQuickMenu.show();
+    }
+
+    private void handleControllerAction(String action, boolean down)
+    {
+        if (!down || action == null) return;
+        sMain.post(() -> {
+            switch (action) {
+                case "turbo": cycleSpeed(); break;
+                case "autofire": toggleAutoFire(); break;
+                case "keyboard": toggleKeyboard(); break;
+                case "toggle_touch": toggleTouchVisibility(); break;
+                case "quick_menu": openQuickMenu(); break;
+                case "screenshot": takeScreenshot(); break;
+                default: break;
+            }
+        });
     }
 
     private TypingView mTyping;
@@ -497,7 +719,7 @@ public class GameActivity extends SDLActivity
         int code = evt.getKeyCode();
         if (sScreen != null && sScreen.handleKey(evt)) return true;
         if (code == KeyEvent.KEYCODE_BACK) {
-            if (evt.getAction() == KeyEvent.ACTION_UP) askExit();
+            if (evt.getAction() == KeyEvent.ACTION_UP) openQuickMenu();
             return true;
         }
         boolean volume = code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN
@@ -506,7 +728,7 @@ public class GameActivity extends SDLActivity
             // A physical controller or keyboard is in use: hide the touch controls.
             mGamepad.hideView();
             mPadHidden = true;
-            if (mKeyboardButton != null) mKeyboardButton.animate().alpha(0f).setDuration(500).start();
+            if (mQuickBar != null) mQuickBar.animate().alpha(0.18f).setDuration(500).start();
         }
         if (mGamepad.processGamepadEvent(evt)) return true;
         return super.dispatchKeyEvent(evt);
@@ -515,10 +737,12 @@ public class GameActivity extends SDLActivity
     @Override
     public boolean dispatchTouchEvent(MotionEvent evt)
     {
-        if (mPadHidden && mTouch) {
+        if (mPadHidden && mTouch && !mPadManuallyHidden) {
             mGamepad.showView();
             mPadHidden = false;
-            if (mKeyboardButton != null) mKeyboardButton.animate().alpha(0.7f).setDuration(250).start();
+            if (mQuickBar != null) mQuickBar.animate().alpha(0.78f).setDuration(250).start();
+        } else if (mQuickBar != null && mQuickBar.getAlpha() < 0.7f) {
+            mQuickBar.animate().alpha(0.78f).setDuration(250).start();
         }
         return super.dispatchTouchEvent(evt);
     }
