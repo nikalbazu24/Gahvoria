@@ -1,6 +1,13 @@
 package io.github.nikalbazu24.gahvoria.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
@@ -44,8 +52,8 @@ import kotlinx.coroutines.delay
 
 /**
  * Gahvoria v3 full-screen console shell:
- *  - Ultra-slim 68dp left rail on landscape/AYN Thor (>90% screen area for content)
- *  - Clean 4-item floating bottom dock on portrait phones (Juegos, Instalar, App, Ajustes — no Store tab)
+ *  - Slim floating bottom action dock on both AYN Thor (100% width) and phones (no Store, no duplicate icon)
+ *  - Global animated TaskProgressBanner whenever downloading, installing, or updating
  *  - Dual atmospheric backdrop and blurred modal host.
  */
 @Composable
@@ -81,9 +89,21 @@ fun GahvoriaApp(s: AppState) {
                     val hasModal = s.errorReport != null || s.intro != null || s.deleting != null ||
                         s.importOffer != null || s.coverEditorFor != null || s.updatingGame != null || s.notificationsOpen
                     val blurred = if (hasModal) Modifier.blur(16.dp) else Modifier
+                    val progress = s.activeProgress
 
                     Column(Modifier.fillMaxSize().then(blurred)) {
                         Box(Modifier.weight(1f).fillMaxWidth()) { AppContent(s) }
+                        if (progress != null) {
+                            Box(
+                                Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 12.dp, vertical = 4.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                TaskProgressBanner(
+                                    p = progress,
+                                    modifier = if (wide) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
+                                )
+                            }
+                        }
                         Box(
                             Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 12.dp, vertical = if (wide) 7.dp else 8.dp),
                             contentAlignment = Alignment.Center,
@@ -103,9 +123,9 @@ fun GahvoriaApp(s: AppState) {
                     s.updatingGame?.let { UpdateGameDialog(s, it) }
                     if (s.notificationsOpen) NotificationsDialog(s)
                     s.intro?.let { IntroScreen(it, s.introIsUpdate) { s.finishIntro() } }
-                    s.zipProgress?.let { text -> ProgressPill(text, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) }
                     s.notice?.let { n ->
-                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 66.dp else 82.dp)) { s.notice = null }
+                        val bottomOffset = (if (wide) 66.dp else 82.dp) + (if (progress != null) 66.dp else 0.dp)
+                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomOffset)) { s.notice = null }
                     }
                 }
             }
@@ -128,18 +148,64 @@ private fun AppContent(s: AppState) {
     }
 }
 
+/**
+ * Global floating progress bar shown above the bottom dock whenever Gahvoria is downloading,
+ * installing an archive, or updating a game (smooth determinate gradient or sliding indeterminate bar).
+ */
 @Composable
-private fun ProgressPill(text: String, modifier: Modifier) {
+private fun TaskProgressBanner(p: AppState.TaskProgress, modifier: Modifier) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(99.dp)
-    Row(
-        modifier.background(c.bg2.copy(alpha = .96f), shape).border(1.dp, c.accent.copy(alpha = .5f), shape)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    val shape = RoundedCornerShape(18.dp)
+    val smoothFrac by animateFloatAsState(
+        targetValue = (p.fraction ?: 0f).coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = 180),
+        label = "taskProgress",
+    )
+    val inf = rememberInfiniteTransition(label = "indet")
+    val slide by inf.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.05f,
+        animationSpec = infiniteRepeatable(tween(1150, easing = LinearEasing), RepeatMode.Restart),
+        label = "slide",
+    )
+
+    Column(
+        modifier
+            .clip(shape)
+            .background(c.bg2.copy(alpha = .95f))
+            .border(1.dp, c.accent.copy(alpha = .42f), shape)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(7.dp),
     ) {
-        Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent))
-        T(text, 12.sp, FontWeight.Bold, c.ink)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent))
+            Column(Modifier.weight(1f)) {
+                T(p.title, 12.sp, FontWeight.ExtraBold, c.ink, maxLines = 1)
+                if (p.detail.isNotBlank()) T(p.detail, 11.sp, FontWeight.Medium, c.muted, maxLines = 1)
+            }
+            val pctText = p.fraction?.let { "${(it.coerceIn(0f, 1f) * 100).toInt()} %" } ?: "…"
+            Box(
+                Modifier.clip(CircleShape).background(c.accent.copy(alpha = .16f)).padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                T(pctText, 10.sp, FontWeight.ExtraBold, c.accent)
+            }
+        }
+
+        if (p.fraction != null) {
+            ProgressBar(smoothFrac)
+        } else {
+            Canvas(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)) {
+                drawRoundRect(c.glassStrong, cornerRadius = CornerRadius(size.height / 2f))
+                val segW = size.width * 0.36f
+                val left = size.width * slide
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(listOf(c.accent, c.accent2, c.accent3), startX = left, endX = left + segW),
+                    topLeft = Offset(left, 0f),
+                    size = Size(segW, size.height),
+                    cornerRadius = CornerRadius(size.height / 2f),
+                )
+            }
+        }
     }
 }
 

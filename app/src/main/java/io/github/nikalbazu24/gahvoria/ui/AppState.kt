@@ -475,11 +475,32 @@ class AppState(private val activity: Activity) {
 
     // ---------------------------------------------------------------- archive installer
 
+    /** Live progress indicator shown across the app during downloads, installs, or game updates. */
+    data class TaskProgress(val title: String, val detail: String, val fraction: Float?)
+
     data class ZipPick(val uri: Uri, val name: String, val plan: ZipInstaller.Plan?, val problem: String?,
                        val kind: io.github.nikalbazu24.gahvoria.core.ArchiveKind = io.github.nikalbazu24.gahvoria.core.ArchiveKind.ZIP)
     var zipPick by mutableStateOf<ZipPick?>(null)
     /** What the installation is doing now ("Descomprimiendo… 120 archivos"), or null when idle. */
     var zipProgress by mutableStateOf<String?>(null)
+    /** Structured progress for active archive install / game update (null when idle). */
+    var taskProgress by mutableStateOf<TaskProgress?>(null)
+
+    /** Unified live progress shown in the global progress bar (archive install, game update, or app download). */
+    val activeProgress: TaskProgress?
+        get() {
+            taskProgress?.let { return it }
+            val u = update
+            if (u is UpdateState.Downloading) {
+                val pct = (u.progress.coerceIn(0f, 1f) * 100).toInt()
+                return TaskProgress(
+                    title = "Descargando Gahvoria v${u.release.versionName}",
+                    detail = "$pct % completado",
+                    fraction = u.progress.coerceIn(0f, 1f),
+                )
+            }
+            return null
+        }
 
     private fun displayName(uri: Uri): String = runCatching {
         activity.contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
@@ -491,6 +512,7 @@ class AppState(private val activity: Activity) {
     fun pickZip(uri: Uri) {
         zipPick = null
         val name = displayName(uri)
+        taskProgress = TaskProgress("Analizando archivo", name, null)
         worker.execute {
             val kind = runCatching { io.github.nikalbazu24.gahvoria.data.Archives.kindOf(activity, uri) }
                 .getOrDefault(io.github.nikalbazu24.gahvoria.core.ArchiveKind.UNKNOWN)
@@ -504,7 +526,10 @@ class AppState(private val activity: Activity) {
                 { (plan, why) -> ZipPick(uri, name, plan, if (plan == null) why else null, kind) },
                 { ZipPick(uri, name, null, it.message?.takeIf { m -> m.isNotBlank() } ?: "No pude leer ese archivo.", kind) },
             )
-            activity.runOnUiThread { zipPick = pick }
+            activity.runOnUiThread {
+                if (zipProgress == null) taskProgress = null
+                zipPick = pick
+            }
         }
     }
 
@@ -514,8 +539,10 @@ class AppState(private val activity: Activity) {
         val plan = pick.plan ?: return
         if (!hasAccess) { say("Primero da acceso a tus archivos.", NoticeKind.WARN, "Dar acceso") { askAccess() }; return }
         if (zipProgress != null) return
-        zipProgress = "Preparando…"
         val name = pick.name
+        val label = plan.root.trimEnd('/').substringAfterLast('/').ifEmpty { name.substringBeforeLast('.') }
+        zipProgress = "Preparando…"
+        taskProgress = TaskProgress("Instalando $label", "Preparando archivos…", null)
         io.github.nikalbazu24.gahvoria.data.InstallService.start(activity, "Instalando $name…")
         if (android.os.Build.VERSION.SDK_INT >= 33)
             runCatching { activity.requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 41) }
@@ -523,12 +550,16 @@ class AppState(private val activity: Activity) {
         Thread({
             val result = runCatching {
                 val base = File(Storage.root(), "Juegos").also { it.mkdirs() }
-                val title = plan.root.trimEnd('/').substringAfterLast('/').ifEmpty { pick.name.substringBeforeLast('.') }
-                val dest = ZipInstaller.freeFolder(base, title)
+                val dest = ZipInstaller.freeFolder(base, label)
                 val src = io.github.nikalbazu24.gahvoria.data.Archives.open(activity, pick.uri, pick.kind)
+                val total = plan.files.coerceAtLeast(1)
                 val n = ZipInstaller.extract(src, plan, dest) { c ->
-                    io.github.nikalbazu24.gahvoria.data.InstallService.progress(activity, "$name: $c de ${plan.files} archivos", c, plan.files)
-                    activity.runOnUiThread { zipProgress = "Descomprimiendo… $c de ${plan.files} archivos" }
+                    io.github.nikalbazu24.gahvoria.data.InstallService.progress(activity, "$name: $c de $total archivos", c, total)
+                    val frac = (c.toFloat() / total).coerceIn(0f, 1f)
+                    activity.runOnUiThread {
+                        zipProgress = "Descomprimiendo… $c de $total archivos"
+                        taskProgress = TaskProgress("Instalando $label", "$c de $total archivos", frac)
+                    }
                 }
                 dest to n
             }
@@ -536,6 +567,7 @@ class AppState(private val activity: Activity) {
                 result.fold({ (dest, _) -> "${dest.name} está instalado y en tu biblioteca." }, { "No pude instalar $name. No quedó nada a medias." }))
             activity.runOnUiThread {
                 zipProgress = null
+                taskProgress = null
                 result.onSuccess { (dest, _) ->
                     val i = GameInspector.inspect(dest)
                     val g = Game(dest.absolutePath, i.title, i.kind, i.essentials, addedAt = System.currentTimeMillis())
@@ -834,6 +866,7 @@ class AppState(private val activity: Activity) {
     fun pickUpdateArchive(uri: Uri) {
         updatePick = null
         val name = displayName(uri)
+        taskProgress = TaskProgress("Analizando actualización", name, null)
         worker.execute {
             val kind = runCatching { io.github.nikalbazu24.gahvoria.data.Archives.kindOf(activity, uri) }
                 .getOrDefault(io.github.nikalbazu24.gahvoria.core.ArchiveKind.UNKNOWN)
@@ -847,7 +880,10 @@ class AppState(private val activity: Activity) {
                 { (plan, why) -> ZipPick(uri, name, plan, if (plan == null) why else null, kind) },
                 { ZipPick(uri, name, null, it.message?.takeIf { m -> m.isNotBlank() } ?: "No pude leer ese archivo.", kind) },
             )
-            activity.runOnUiThread { updatePick = pick }
+            activity.runOnUiThread {
+                if (zipProgress == null) taskProgress = null
+                updatePick = pick
+            }
         }
     }
 
@@ -860,6 +896,7 @@ class AppState(private val activity: Activity) {
         updatingGame = null
         updatePick = null
         zipProgress = "Preparando actualización…"
+        taskProgress = TaskProgress("Actualizando ${g.title}", "Preparando respaldo y archivos…", null)
         val name = pick.name
         io.github.nikalbazu24.gahvoria.data.InstallService.start(activity, "Actualizando ${g.title}…")
         if (android.os.Build.VERSION.SDK_INT >= 33)
@@ -870,15 +907,26 @@ class AppState(private val activity: Activity) {
                 val saves = saveDir(g)
                 var backedUp = 0
                 if (backupFirst && io.github.nikalbazu24.gahvoria.core.Saves.list(saves).isNotEmpty()) {
+                    activity.runOnUiThread {
+                        taskProgress = TaskProgress("Actualizando ${g.title}", "Respaldando partidas…", null)
+                    }
                     val bDir = File(Storage.root(), "Gahvoria/Respaldos").also { it.mkdirs() }
                     val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", java.util.Locale.US).format(java.util.Date())
                     val bFile = File(bDir, "${io.github.nikalbazu24.gahvoria.core.Saves.safeName(g.title)}-$stamp.zip")
                     bFile.outputStream().use { out -> backedUp = SaveBackup.export(saves, out, g.title) }
                 }
                 val src = io.github.nikalbazu24.gahvoria.data.Archives.open(activity, pick.uri, pick.kind)
+                val total = plan.files.coerceAtLeast(1)
                 val r = io.github.nikalbazu24.gahvoria.core.GameUpdater.apply(src, plan, dest) { c ->
-                    io.github.nikalbazu24.gahvoria.data.InstallService.progress(activity, "Actualizando ${g.title}: $c de ${plan.files}", c, plan.files)
-                    activity.runOnUiThread { zipProgress = "Actualizando ${g.title}… $c de ${plan.files} archivos" }
+                    io.github.nikalbazu24.gahvoria.data.InstallService.progress(activity, "Actualizando ${g.title}: $c de $total", c, total)
+                    val frac = (c.toFloat() / total).coerceIn(0f, 1f)
+                    activity.runOnUiThread {
+                        zipProgress = "Actualizando ${g.title}… $c de $total archivos"
+                        taskProgress = TaskProgress("Actualizando ${g.title}", "$c de $total archivos · Partidas intactas", frac)
+                    }
+                }
+                activity.runOnUiThread {
+                    taskProgress = TaskProgress("Actualizando ${g.title}", "Regenerando caché del motor…", 0.98f)
                 }
                 Launcher.clearCache(activity, g)
                 Triple(r, backedUp, dest)
@@ -892,6 +940,7 @@ class AppState(private val activity: Activity) {
             )
             activity.runOnUiThread {
                 zipProgress = null
+                taskProgress = null
                 result.onSuccess { (r, backedUp, _) ->
                     profileTick++
                     coverVersion++
