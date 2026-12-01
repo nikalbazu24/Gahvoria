@@ -96,21 +96,12 @@ private fun CreatorGame(s: AppState, g: Game) {
 @Composable
 private fun Summary(s: AppState, g: Game) {
     val c = LocalColors.current
-    val p = remember(g.path, s.profileTick) { s.profile(g) }
-    val newer = s.storeUpdate(g)
-    if (newer != null) Glass(Modifier.fillMaxWidth()) {
-        RowItem("Versión nueva en la tienda", "La tienda lista la ${newer.version} y tu juego dice ${p.gameVersion}. Si ya la publicaste, juégala aquí para probarla.",
-            titleColor = c.accent, onClick = { s.openPage(newer.page) }) { T("Abrir", 12.sp, FontWeight.Bold, c.accent) }
-    }
     val text = remember(g.path, s.coverVersion) { s.summaryText(g) }
     Glass(Modifier.fillMaxWidth()) {
         val rows = text.lines().map { it.substringBefore(": ") to it.substringAfter(": ") }
         rows.forEachIndexed { i, (k, v) -> if (i > 0) Divider(); RowItem(k, v) }
     }
     PrimaryButton("Copiar estos datos", Modifier.fillMaxWidth()) { s.copyText(text, "Datos") }
-    SecondaryButton("Proponer mi juego en la Tienda", Modifier.fillMaxWidth()) {
-        s.proposalFor = g; s.creatorOpen = false; s.creatorFor = null; s.tab = Tab.STORE
-    }
     Glass(Modifier.fillMaxWidth()) {
         RowItem("Quitar la marca «es mío»", "No cambia el juego. El historial de errores guardado se conserva.",
             onClick = { s.setMine(g, false); s.creatorFor = null }) { T("Quitar", 12.sp, FontWeight.Bold, c.accent) }

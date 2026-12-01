@@ -76,8 +76,4 @@ object CreatorText {
         if (summary != null) { appendLine(); appendLine("— Datos del juego —"); appendLine(summary) }
         if (report != null) { appendLine(); appendLine("— Último informe —"); appendLine(report.take(6000)) }
     }
-
-    /** The store proposal text, prefilled with what Gahvoria detected. */
-    fun proposal(name: String, page: String, lang: String, contact: String, detected: String): String =
-        "Propuesta para la tienda\nJuego: $name\nPágina oficial: $page\nIdioma: $lang\nContacto: $contact\nDetectado por Gahvoria: $detected\n"
 }

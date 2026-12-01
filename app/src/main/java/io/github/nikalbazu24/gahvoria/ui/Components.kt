@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,8 +37,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -189,7 +192,30 @@ fun ProgressBar(value: Float, modifier: Modifier = Modifier) {
     }
 }
 
-/** Gahvoria's mark: a cartridge with a bright rhombus, in the palette's colors. */
+/** Compact status pill used in Library, Creator and Game options. */
+@Composable
+fun Tag(text: String, color: Color) {
+    Box(Modifier.background(color.copy(alpha = .15f), CircleShape).border(1.dp, color.copy(alpha = .32f), CircleShape)
+        .padding(horizontal = 9.dp, vertical = 3.dp)) {
+        T(text, 10.sp, FontWeight.ExtraBold, color)
+    }
+}
+
+/** Shared glass-styled text field used in CreatorScreen and forms. */
+@Composable
+internal fun Field(value: String, hint: String, singleLine: Boolean = true, onChange: (String) -> Unit) {
+    val c = LocalColors.current
+    val shape = RoundedCornerShape(14.dp)
+    BasicTextField(
+        value, onChange, singleLine = singleLine,
+        textStyle = TextStyle(color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = Montserrat),
+        cursorBrush = SolidColor(c.accent),
+        modifier = Modifier.fillMaxWidth().background(c.glass, shape).border(1.dp, c.line, shape).padding(14.dp),
+        decorationBox = { inner -> Box { if (value.isEmpty()) T(hint, 14.sp, FontWeight.Medium, c.faint); inner() } },
+    )
+}
+
+/** Gahvoria's new v2 emblem: faceted geometric Prism "G" with an inner Play spark, in the active palette's colors. */
 @Composable
 fun Cartridge(size: Dp, modifier: Modifier = Modifier) {
     val c = LocalColors.current
@@ -197,19 +223,48 @@ fun Cartridge(size: Dp, modifier: Modifier = Modifier) {
 }
 
 fun DrawScope.drawCartridge(a1: Color, a2: Color, a3: Color, hole: Color) {
-    val k = size.minDimension / 100f
+    val k = size.minDimension / 108f
     fun p(x: Float, y: Float) = Offset(x * k, y * k)
-    val body = Path().apply {
-        moveTo(30f * k, 6f * k); lineTo(70f * k, 6f * k); lineTo(84f * k, 20f * k); lineTo(84f * k, 90f * k)
-        lineTo(78f * k, 96f * k); lineTo(22f * k, 96f * k); lineTo(16f * k, 90f * k); lineTo(16f * k, 20f * k); close()
+    // Scale slightly up inside square bounds so the emblem fills nicely at small UI sizes
+    val pad = -18f
+    val s = 108f / (108f + pad * 2f)
+    fun pt(x: Float, y: Float): Offset = Offset((x - 54f) * s * k + size.width / 2f, (y - 54f) * s * k + size.height / 2f)
+
+    val outerPts = listOf(
+        78.5f to 36.0f, 68.0f to 25.5f, 40.0f to 25.5f, 25.5f to 40.0f,
+        25.5f to 68.0f, 40.0f to 82.5f, 68.0f to 82.5f, 82.5f to 68.0f,
+        82.5f to 51.0f, 60.5f to 51.0f, 60.5f to 61.0f, 71.5f to 61.0f,
+        71.5f to 64.5f, 63.5f to 72.0f, 44.5f to 72.0f, 36.0f to 63.5f,
+        36.0f to 44.5f, 44.5f to 36.0f, 63.5f to 36.0f, 70.5f to 43.0f,
+    )
+    val outer = Path().apply {
+        val first = pt(outerPts[0].first, outerPts[0].second)
+        moveTo(first.x, first.y)
+        for (i in 1 until outerPts.size) {
+            val v = pt(outerPts[i].first, outerPts[i].second)
+            lineTo(v.x, v.y)
+        }
+        close()
     }
-    drawPath(body, Brush.verticalGradient(listOf(a1, a2, a3), startY = 6f * k, endY = 96f * k))
-    drawRoundRect(hole, p(25f, 20f), Size(50f * k, 38f * k), androidx.compose.ui.geometry.CornerRadius(5f * k))
-    val gem = Path().apply { moveTo(50f * k, 25f * k); lineTo(62f * k, 39f * k); lineTo(50f * k, 53f * k); lineTo(38f * k, 39f * k); close() }
-    drawPath(gem, a1)
-    val shine = Path().apply { moveTo(50f * k, 25f * k); lineTo(62f * k, 39f * k); lineTo(50f * k, 41f * k); close() }
-    drawPath(shine, Color.White.copy(alpha = .55f))
-    for (i in 0 until 4) drawRoundRect(hole, p(31f + i * 11f, 74f), Size(4f * k, 16f * k), androidx.compose.ui.geometry.CornerRadius(2f * k))
+    drawPath(outer, Brush.linearGradient(listOf(a1, a2, a3), start = Offset.Zero, end = Offset(size.width, size.height)))
+
+    val shine = Path().apply {
+        val pts = listOf(40.0f to 25.5f, 68.0f to 25.5f, 63.5f to 36.0f, 44.5f to 36.0f)
+        val f = pt(pts[0].first, pts[0].second)
+        moveTo(f.x, f.y)
+        for (i in 1 until pts.size) { val v = pt(pts[i].first, pts[i].second); lineTo(v.x, v.y) }
+        close()
+    }
+    drawPath(shine, Color.White.copy(alpha = .24f))
+
+    val spark = Path().apply {
+        val pts = listOf(43.5f to 46.0f, 57.5f to 54.0f, 43.5f to 62.0f, 46.5f to 54.0f)
+        val f = pt(pts[0].first, pts[0].second)
+        moveTo(f.x, f.y)
+        for (i in 1 until pts.size) { val v = pt(pts[i].first, pts[i].second); lineTo(v.x, v.y) }
+        close()
+    }
+    drawPath(spark, a1)
 }
 
 /**

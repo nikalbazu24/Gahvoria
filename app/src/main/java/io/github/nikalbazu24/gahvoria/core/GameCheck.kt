@@ -82,8 +82,8 @@ object GameCheck {
         if (profile.essentials) out.add(Finding(Level.OK, profile.label + " detectado",
             "Motor sugerido: " + (if (profile.recommendedEngine == Game.ENGINE_CLASSIC) "clásico" else "moderno") + "."))
         if (profile.gameVersion.isEmpty()) out.add(Finding(Level.INFO, "No hay GAME_VERSION",
-            "Define GAME_VERSION = \"1.0\" en los ajustes de tu juego: Gahvoria lo muestra y puede avisar cuando haya una versión nueva en la tienda."))
-        else out.add(Finding(Level.OK, "Versión del juego ${profile.gameVersion}", "Es la que verán los jugadores y la tienda."))
+            "Define GAME_VERSION = \"1.0\" en los ajustes de tu juego para que Gahvoria muestre su versión en la biblioteca."))
+        else out.add(Finding(Level.OK, "Versión del juego ${profile.gameVersion}", "Es la que verán los jugadores en su biblioteca."))
         if (out.none { it.level == Level.PROBLEM || it.level == Level.WARN })
             out.add(0, Finding(Level.OK, "No encontré problemas en los scripts", "Esto solo mira los archivos: probarlo en el teléfono sigue siendo necesario."))
         return out

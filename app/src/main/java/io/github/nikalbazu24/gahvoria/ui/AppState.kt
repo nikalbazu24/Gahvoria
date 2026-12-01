@@ -24,15 +24,13 @@ import io.github.nikalbazu24.gahvoria.data.Settings
 import io.github.nikalbazu24.gahvoria.data.Storage
 import android.net.Uri
 import android.content.Intent
-import io.github.nikalbazu24.gahvoria.core.StoreCatalog
-import io.github.nikalbazu24.gahvoria.core.StoreGame
 import io.github.nikalbazu24.gahvoria.core.ZipInstaller
 import io.github.nikalbazu24.gahvoria.core.GameRemoval
 import io.github.nikalbazu24.gahvoria.core.SaveBackup
 import java.io.File
 import java.util.concurrent.Executors
 
-enum class Tab { LIBRARY, ADD, STORE, UPDATES, SETTINGS }
+enum class Tab { LIBRARY, ADD, UPDATES, SETTINGS }
 
 enum class NoticeKind { INFO, OK, WARN, ERROR }
 
@@ -474,50 +472,7 @@ class AppState(private val activity: Activity) {
         refreshCovers()
     }
 
-    // ---------------------------------------------------------------- store
-
-    var storeGames by mutableStateOf<List<StoreGame>>(emptyList())
-    val storeArt = io.github.nikalbazu24.gahvoria.data.StoreArt(activity) { settings.coversOnline }
-    /** Goes up each time a store picture arrives, so the store draws again. */
-    var storeArtVersion by mutableIntStateOf(0)
-        private set
-    private var storeArtBusy = false
-
-    /** Looks for the pictures of the store games, one by one and without blocking anything. */
-    fun refreshStoreArt() {
-        if (storeArtBusy || !settings.coversOnline) return
-        storeArtBusy = true
-        val list = storeGames
-        Thread {
-            try { for (g in list) if (storeArt.refresh(g)) activity.runOnUiThread { storeArtVersion++ } }
-            finally { storeArtBusy = false }
-        }.start()
-    }
-
-    /** The store's list: the one shipped with the app, replaced by a newer one from the repository when there is Internet. */
-    fun loadStore() {
-        val cache = File(activity.filesDir, "store-${BuildConfig.VERSION_CODE}.json")
-        val bundled = runCatching { activity.assets.open("store.json").bufferedReader().use { it.readText() } }.getOrDefault("")
-        storeGames = StoreCatalog.parse(runCatching { cache.readText() }.getOrDefault("")).ifEmpty { StoreCatalog.parse(bundled) }
-        refreshStoreArt()
-        worker.execute {
-            runCatching {
-                val c = AppUpdater.open(StoreCatalog.URL)
-                try {
-                    val text = c.inputStream.use { it.readBytes() }.toString(Charsets.UTF_8)
-                    val list = StoreCatalog.parse(text)
-                    if (list.isNotEmpty()) { cache.writeText(text); activity.runOnUiThread { storeGames = list; refreshStoreArt() } }
-                } finally { c.disconnect() }
-            }
-        }
-    }
-
-    /** Opens a creator's official page in the browser. Only secure links come from the catalog. */
-    fun openPage(url: String) {
-        if (!url.startsWith("https://")) return
-        runCatching { activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            .onFailure { say("No encontré un navegador para abrir la página.", NoticeKind.WARN) }
-    }
+    // ---------------------------------------------------------------- archive installer
 
     data class ZipPick(val uri: Uri, val name: String, val plan: ZipInstaller.Plan?, val problem: String?,
                        val kind: io.github.nikalbazu24.gahvoria.core.ArchiveKind = io.github.nikalbazu24.gahvoria.core.ArchiveKind.ZIP)
@@ -586,26 +541,13 @@ class AppState(private val activity: Activity) {
                     games = Library.ordered(library.add(g))
                     selected = games.indexOfFirst { it.path == g.path }.coerceAtLeast(0)
                     zipPick = null
+                    tab = Tab.LIBRARY
                     say("${g.title} está instalado en ${dest.absolutePath} y en tu biblioteca.", NoticeKind.OK)
                     refreshShortcuts()
                     refreshCovers()
                 }.onFailure { say("No pude instalar el juego: " + (it.message ?: "error desconocido") + ". No quedó nada a medias.", NoticeKind.ERROR) }
             }
         }, "GahvoriaInstall").start()
-    }
-
-    /** A creator proposes a game: the link and a short description go to the review box (the same private place as reports). */
-    fun sendProposal(name: String, page: String, lang: String, contact: String, detected: String = "", done: (Boolean) -> Unit) {
-        if (!GameReport.canSend()) { say("Esta versión no puede enviar propuestas.", NoticeKind.WARN); done(false); return }
-        val text = io.github.nikalbazu24.gahvoria.core.CreatorText.proposal(name, page, lang, contact, detected.ifEmpty { "sin datos" })
-        worker.execute {
-            val ok = runCatching { GameReport.send("tienda-" + name, text) }
-            activity.runOnUiThread {
-                ok.onSuccess { say("Propuesta enviada. Se revisa antes de aparecer en la tienda.", NoticeKind.OK) }
-                    .onFailure { say("No se pudo enviar: " + (it.message ?: "sin conexión") + ".", NoticeKind.WARN) }
-                done(ok.isSuccess)
-            }
-        }
     }
 
     // ---------------------------------------------------------------- other launchers
@@ -699,9 +641,6 @@ class AppState(private val activity: Activity) {
     /** The creator panel is open for this game (null: closed). */
     var creatorFor by mutableStateOf<Game?>(null)
 
-    /** The store proposal form is being opened from the panel for this game. */
-    var proposalFor by mutableStateOf<Game?>(null)
-
     /** Bumped when "mine" changes, so lists redraw. */
     var mineVersion by mutableIntStateOf(0)
         private set
@@ -715,13 +654,6 @@ class AppState(private val activity: Activity) {
     fun logKey(game: Game) = creatorLog.key(game.path, game.title)
 
     fun check(game: Game) = io.github.nikalbazu24.gahvoria.core.GameCheck.check(File(game.path))
-
-    /** The store's entry for this game, when it lists a newer version than the one installed. */
-    fun storeUpdate(game: Game): StoreGame? {
-        val entry = StoreCatalog.match(storeGames, game.title) ?: return null
-        val mine = profile(game).gameVersion
-        return entry.takeIf { StoreCatalog.isNewer(it.version, mine) }
-    }
 
     fun summaryText(game: Game): String {
         val p = profile(game)

@@ -43,8 +43,10 @@ import io.github.nikalbazu24.gahvoria.core.Palettes
 import kotlinx.coroutines.delay
 
 /**
- * Gahvoria v2 shell built from scratch: atmospheric dual-glow surface, handheld/mobile adaptive Console Dock,
- * global install/update progress pill, and blurred modal host for dialogs and editors.
+ * Gahvoria v3 full-screen console shell:
+ *  - Ultra-slim 68dp left rail on landscape/AYN Thor (>90% screen area for content)
+ *  - Clean 4-item floating bottom dock on portrait phones (Juegos, Instalar, App, Ajustes — no Store tab)
+ *  - Dual atmospheric backdrop and blurred modal host.
  */
 @Composable
 fun GahvoriaApp(s: AppState) {
@@ -59,19 +61,19 @@ fun GahvoriaApp(s: AppState) {
                     .background(c.bg)
                     .background(
                         Brush.radialGradient(
-                            listOf(c.accent.copy(alpha = if (c.dark) .22f else .14f), Color.Transparent),
-                            center = Offset(1050f, -80f),
+                            listOf(c.accent.copy(alpha = if (c.dark) .20f else .13f), Color.Transparent),
+                            center = Offset(1100f, -100f),
                             radius = 1350f,
                         ),
                     )
                     .background(
                         Brush.radialGradient(
-                            listOf(c.accent3.copy(alpha = if (c.dark) .14f else .09f), Color.Transparent),
-                            center = Offset(-120f, 1200f),
+                            listOf(c.accent3.copy(alpha = if (c.dark) .13f else .08f), Color.Transparent),
+                            center = Offset(-100f, 1150f),
                             radius = 1100f,
                         ),
                     )
-                    .background(Brush.verticalGradient(listOf(Color.Transparent, c.bg2.copy(alpha = .85f))))
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, c.bg2.copy(alpha = .84f))))
                     .safeDrawingPadding(),
             ) {
                 BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -82,13 +84,13 @@ fun GahvoriaApp(s: AppState) {
 
                     if (rail) {
                         Row(Modifier.fillMaxSize().then(blurred)) {
-                            ConsoleDock(s, vertical = true, Modifier.fillMaxHeight().padding(start = 12.dp, top = 12.dp, bottom = 12.dp))
+                            ConsoleDock(s, vertical = true, Modifier.fillMaxHeight().padding(start = 10.dp, top = 10.dp, bottom = 10.dp))
                             Box(Modifier.weight(1f).fillMaxHeight()) { AppContent(s) }
                         }
                     } else {
                         Column(Modifier.fillMaxSize().then(blurred)) {
                             Box(Modifier.weight(1f).fillMaxWidth()) { AppContent(s) }
-                            ConsoleDock(s, vertical = false, Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp))
+                            ConsoleDock(s, vertical = false, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp))
                         }
                     }
 
@@ -98,9 +100,9 @@ fun GahvoriaApp(s: AppState) {
                     s.coverEditorFor?.let { CoverEditorDialog(s, it) }
                     s.updatingGame?.let { UpdateGameDialog(s, it) }
                     s.intro?.let { IntroScreen(it, s.introIsUpdate) { s.finishIntro() } }
-                    s.zipProgress?.let { text -> ProgressPill(text, Modifier.align(Alignment.TopCenter).padding(top = 10.dp)) }
+                    s.zipProgress?.let { text -> ProgressPill(text, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) }
                     s.notice?.let { n ->
-                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (rail) 18.dp else 92.dp)) { s.notice = null }
+                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (rail) 14.dp else 82.dp)) { s.notice = null }
                     }
                 }
             }
@@ -118,7 +120,6 @@ private fun AppContent(s: AppState) {
     when (s.tab) {
         Tab.LIBRARY -> LibraryScreen(s)
         Tab.ADD -> AddScreen(s)
-        Tab.STORE -> StoreScreen(s)
         Tab.UPDATES -> UpdatesScreen(s)
         Tab.SETTINGS -> SettingsScreen(s)
     }
@@ -149,18 +150,18 @@ private fun NoticeCard(n: Notice, modifier: Modifier, onDone: () -> Unit) {
         NoticeKind.WARN -> c.warn
         NoticeKind.ERROR -> if (c.dark) Color(0xFFFF8E8E) else Color(0xFFC62F3A)
     }
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(18.dp)
     Row(
         modifier.padding(horizontal = 16.dp).widthIn(max = 520.dp)
             .press(shape, onClick = onDone).background(c.bg2.copy(alpha = .96f), shape).border(1.dp, c.line, shape)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NoticeIcon(n.kind, tint)
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         T(n.text, 13.sp, FontWeight.SemiBold, modifier = Modifier.weight(1f, fill = false))
         if (n.action != null) {
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             val chip = RoundedCornerShape(10.dp)
             Box(Modifier.press(chip) { n.onAction?.invoke(); onDone() }.background(c.accent.copy(alpha = .16f), chip).padding(horizontal = 10.dp, vertical = 6.dp)) {
                 T(n.action, 12.sp, FontWeight.ExtraBold, c.accent)
@@ -171,9 +172,9 @@ private fun NoticeCard(n: Notice, modifier: Modifier, onDone: () -> Unit) {
 
 @Composable
 private fun NoticeIcon(kind: NoticeKind, tint: Color) {
-    Canvas(Modifier.size(28.dp)) {
+    Canvas(Modifier.size(26.dp)) {
         drawCircle(tint.copy(alpha = .2f))
-        val k = 16.dp.toPx() / 24f
+        val k = 15.dp.toPx() / 24f
         val ox = (size.width - 24f * k) / 2f
         val oy = (size.height - 24f * k) / 2f
         fun o(x: Float, y: Float) = Offset(ox + x * k, oy + y * k)
@@ -200,15 +201,14 @@ private fun NoticeIcon(kind: NoticeKind, tint: Color) {
     }
 }
 
-/** Adaptive glass Console Dock: slim left rail on handhelds/landscape (AYN Thor), floating bottom dock on phones. */
+/** Slim 4-tab Console Dock (68dp vertical rail on AYN Thor, compact floating dock on phone). */
 @Composable
 private fun ConsoleDock(s: AppState, vertical: Boolean, modifier: Modifier) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(26.dp)
+    val shape = RoundedCornerShape(22.dp)
     val items = listOf(
         Tab.LIBRARY to "Juegos",
         Tab.ADD to "Instalar",
-        Tab.STORE to "Tienda",
         Tab.UPDATES to "App",
         Tab.SETTINGS to "Ajustes",
     )
@@ -216,11 +216,11 @@ private fun ConsoleDock(s: AppState, vertical: Boolean, modifier: Modifier) {
 
     val item = @Composable { mod: Modifier, t: Tab, label: String ->
         val on = s.tab == t && s.optionsFor == null && !s.creatorOpen
-        val itemShape = RoundedCornerShape(18.dp)
+        val itemShape = RoundedCornerShape(16.dp)
         Box(
             mod.press(itemShape, role = Role.Tab) { s.optionsFor = null; s.creatorOpen = false; s.tab = t }
                 .background(if (on) c.accent.copy(alpha = .18f) else Color.Transparent, itemShape)
-                .border(1.dp, if (on) c.accent.copy(alpha = .45f) else Color.Transparent, itemShape)
+                .border(1.dp, if (on) c.accent.copy(alpha = .42f) else Color.Transparent, itemShape)
                 .padding(vertical = 8.dp, horizontal = 4.dp),
             contentAlignment = Alignment.Center,
         ) {
@@ -230,23 +230,24 @@ private fun ConsoleDock(s: AppState, vertical: Boolean, modifier: Modifier) {
                 T(label, 10.sp, if (on) FontWeight.ExtraBold else FontWeight.SemiBold, if (on) c.ink else c.faint, maxLines = 1)
             }
             if (t == Tab.UPDATES && pending) {
-                Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 8.dp).size(7.dp).clip(CircleShape).background(c.accent))
+                Box(Modifier.align(Alignment.TopEnd).padding(top = 4.dp, end = 6.dp).size(7.dp).clip(CircleShape).background(c.accent))
             }
         }
     }
 
     if (vertical) {
         Column(
-            modifier.width(88.dp).clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(horizontal = 6.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier.width(68.dp).clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(horizontal = 5.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.padding(bottom = 6.dp)) { Cartridge(36.dp) }
+            Box(Modifier.padding(vertical = 4.dp)) { Cartridge(34.dp) }
+            Spacer(Modifier.height(2.dp))
             items.forEach { (t, l) -> item(Modifier.fillMaxWidth(), t, l) }
         }
     } else {
         Row(
-            modifier.clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(6.dp),
+            modifier.clip(shape).background(c.glassStrong).border(1.dp, c.line, shape).padding(5.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items.forEach { (t, l) -> item(Modifier.weight(1f), t, l) }
@@ -256,9 +257,9 @@ private fun ConsoleDock(s: AppState, vertical: Boolean, modifier: Modifier) {
 
 @Composable
 private fun DockIcon(t: Tab, color: Color) {
-    Canvas(Modifier.size(21.dp)) {
+    Canvas(Modifier.size(20.dp)) {
         val k = size.minDimension / 24f
-        val st = Stroke(width = 1.9f * k, cap = StrokeCap.Round)
+        val st = Stroke(width = 2.0f * k, cap = StrokeCap.Round)
         fun o(x: Float, y: Float) = Offset(x * k, y * k)
         when (t) {
             Tab.LIBRARY -> {
@@ -270,12 +271,6 @@ private fun DockIcon(t: Tab, color: Color) {
                 drawRoundRect(color, o(4f, 4f), Size(16f * k, 16f * k), CornerRadius(4f * k), style = st)
                 drawLine(color, o(12f, 8f), o(12f, 16f), st.width, StrokeCap.Round)
                 drawLine(color, o(8f, 12f), o(16f, 12f), st.width, StrokeCap.Round)
-            }
-            Tab.STORE -> {
-                drawRoundRect(color, o(4f, 8f), Size(16f * k, 12f * k), CornerRadius(3f * k), style = st)
-                drawLine(color, o(8.5f, 8f), o(8.5f, 6.2f), st.width, StrokeCap.Round)
-                drawLine(color, o(15.5f, 8f), o(15.5f, 6.2f), st.width, StrokeCap.Round)
-                drawLine(color, o(8.5f, 6.2f), o(15.5f, 6.2f), st.width, StrokeCap.Round)
             }
             Tab.UPDATES -> {
                 drawLine(color, o(12f, 4f), o(12f, 15f), st.width, StrokeCap.Round)

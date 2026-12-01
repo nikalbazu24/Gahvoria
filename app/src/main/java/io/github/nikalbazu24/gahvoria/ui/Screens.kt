@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -28,7 +29,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,25 +58,25 @@ import io.github.nikalbazu24.gahvoria.data.GameReport
 import io.github.nikalbazu24.gahvoria.data.Storage
 import kotlin.math.roundToInt
 
-/** A screen with a clean title bar, scrolling body and comfortable max width on wide handhelds (AYN Thor). */
+/** Full-bleed responsive page container (uses up to 960dp on handhelds/tablets instead of narrow columns). */
 @Composable
 fun Page(title: String, onBack: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(
-            Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(15.dp),
+            Modifier.widthIn(max = 960.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(44.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(42.dp)) {
                 if (onBack != null) {
                     val c = LocalColors.current
-                    val shape = RoundedCornerShape(14.dp)
+                    val shape = RoundedCornerShape(13.dp)
                     Box(
-                        Modifier.size(40.dp).press(shape, onClick = onBack).background(c.glass, shape).border(1.dp, c.line, shape),
+                        Modifier.size(38.dp).press(shape, onClick = onBack).background(c.glass, shape).border(1.dp, c.line, shape),
                         contentAlignment = Alignment.Center,
                     ) { T("‹", 22.sp, FontWeight.Bold) }
-                    Spacer(Modifier.size(12.dp))
+                    Spacer(Modifier.size(10.dp))
                 }
-                T(title, 22.sp, FontWeight.ExtraBold, maxLines = 1)
+                T(title, 21.sp, FontWeight.ExtraBold, maxLines = 1)
             }
             content()
             Spacer(Modifier.height(10.dp))
@@ -84,7 +84,7 @@ fun Page(title: String, onBack: (() -> Unit)? = null, content: @Composable Colum
     }
 }
 
-// -------------------------------------------------------------------- game options (v2)
+// -------------------------------------------------------------------- game options (full-width split on Thor)
 
 @Composable
 fun GameScreen(s: AppState, g: Game) {
@@ -93,111 +93,181 @@ fun GameScreen(s: AppState, g: Game) {
     var tab by remember(g.path) { mutableIntStateOf(0) }
     val profile = remember(g.path, s.profileTick) { s.profile(g) }
     val compat = s.compatFor(g)
+    val tabs = listOf("Partidas", "Mando", "Pantalla", "Motor")
 
-    Page(g.title, onBack = { s.optionsFor = null }) {
-        // Hero Cartridge Summary Card
-        Glass(Modifier.fillMaxWidth(), radius = 22.dp) {
-            Row(Modifier.padding(14.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                CartridgeCard(s, g, Modifier.width(84.dp).aspectRatio(0.75f)) { s.coverEditorFor = g }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    T(g.title, 17.sp, FontWeight.ExtraBold, maxLines = 2)
-                    T(
-                        (profile.label.ifEmpty { g.inspection.engineLabel }) +
-                            (if (profile.gameVersion.isNotEmpty()) " · v${profile.gameVersion}" else ""),
-                        12.sp, FontWeight.SemiBold, c.muted,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MiniPill("Jugar", accent = true) { s.play(g) }
-                        MiniPill("Carátula") { s.coverEditorFor = g }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide = maxWidth >= 600.dp
+        if (wide) {
+            // Split two-pane console layout: left pinned Game Card + Tabs, right full-height detail pane!
+            Row(Modifier.fillMaxSize().padding(14.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(
+                    Modifier.width(248.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        val backShape = RoundedCornerShape(12.dp)
+                        Box(
+                            Modifier.size(36.dp).press(backShape) { s.optionsFor = null }.background(c.glass, backShape).border(1.dp, c.line, backShape),
+                            contentAlignment = Alignment.Center,
+                        ) { T("‹", 20.sp, FontWeight.Bold) }
+                        T(g.title, 16.sp, FontWeight.ExtraBold, maxLines = 1, modifier = Modifier.weight(1f))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        MiniPill("Actualizar") { s.startUpdateGame(g) }
-                        MiniPill("Anclar") { s.pinToHome(g) }
+
+                    Glass(Modifier.fillMaxWidth(), radius = 20.dp) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                CartridgeCard(s, g, Modifier.width(66.dp).aspectRatio(0.75f), radius = 14.dp) { s.coverEditorFor = g }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    T(g.title, 14.sp, FontWeight.ExtraBold, maxLines = 2)
+                                    T(profile.label.ifEmpty { g.inspection.engineLabel }, 11.sp, FontWeight.SemiBold, c.muted, maxLines = 1)
+                                    if (profile.gameVersion.isNotEmpty()) T("v${profile.gameVersion}", 11.sp, FontWeight.Bold, c.accent)
+                                }
+                            }
+                            PrimaryButton("▶  Jugar", Modifier.fillMaxWidth()) { s.play(g) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MiniPill("Carátula", Modifier.weight(1f)) { s.coverEditorFor = g }
+                                MiniPill("Actualizar", Modifier.weight(1f)) { s.startUpdateGame(g) }
+                                MiniPill("Anclar", Modifier.weight(1f)) { s.pinToHome(g) }
+                            }
+                        }
                     }
-                }
-            }
-        }
 
-        LaunchedEffect(Unit) { if (s.storeGames.isEmpty()) s.loadStore() }
-        s.storeUpdate(g)?.let { n ->
-            Glass(Modifier.fillMaxWidth()) {
-                RowItem(
-                    "Versión nueva en la tienda (${n.version})",
-                    "Tienes la ${profile.gameVersion}. Descárgala y luego usa «Actualizar» arriba para instalarla sin tocar tus partidas.",
-                    titleColor = c.accent,
-                    onClick = { s.openPage(n.page) },
-                ) { T("Abrir", 12.sp, FontWeight.Bold, c.accent) }
-            }
-        }
-
-        Segmented(listOf("Partidas", "Mando", "Pantalla", "Motor"), tab) { tab = it }
-
-        when (tab) {
-            0 -> GameSavesTab(s, g)
-            1 -> GameControlsTab(s, g, compat)
-            2 -> GameDisplayTab(s, g, compat)
-            else -> GameEngineTab(s, g, profile, compat)
-        }
-
-        val lastErr = remember(g.path, s.coverVersion) { s.lastReport(g) }
-        Glass(Modifier.fillMaxWidth()) {
-            if (lastErr == null) RowItem("Informe de error", "Este juego no ha dejado errores.")
-            else RowItem(
-                "Enviar último informe",
-                "Error del " + DateUtils.getRelativeTimeSpanString(lastErr.first, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) +
-                    ": " + GameReport.firstLine(lastErr.second),
-                onClick = { s.sendReport(g, lastErr.second) },
-            ) { T("Enviar", 12.sp, FontWeight.Bold, c.accent) }
-        }
-
-        if (s.creatorMode) {
-            s.mineVersion
-            val mine = s.isMine(g)
-            Glass(Modifier.fillMaxWidth()) {
-                RowItem(
-                    "Este juego es mío",
-                    "Guarda el historial de sus errores y activa su panel de creador.",
-                    role = Role.Switch,
-                    onClick = { s.setMine(g, !mine) },
-                ) { Toggle(mine) }
-                if (mine) {
-                    Divider()
-                    RowItem("Panel de creador", "Resumen, chequeo, informes y pedidos de ajuste.", onClick = { s.openCreator(g) }) {
-                        T("→", 16.sp, FontWeight.Bold, c.faint)
+                    // Vertical section switcher
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tabs.forEachIndexed { idx, label ->
+                            val on = tab == idx
+                            val shape = RoundedCornerShape(14.dp)
+                            Row(
+                                Modifier.fillMaxWidth().press(shape, role = Role.Tab) { tab = idx }
+                                    .background(if (on) c.accent.copy(alpha = .18f) else c.glass, shape)
+                                    .border(if (on) 1.5.dp else 1.dp, if (on) c.accent else c.line, shape)
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                T(label, 13.sp, if (on) FontWeight.ExtraBold else FontWeight.SemiBold, if (on) c.accent else c.ink)
+                                T("›", 15.sp, FontWeight.Bold, if (on) c.accent else c.faint)
+                            }
+                        }
                     }
                 }
-            }
-        }
 
-        var step by remember(g.path) { mutableIntStateOf(0) }
-        Glass(Modifier.fillMaxWidth()) {
-            RowItem(
-                when (step) { 0 -> "Quitar de la biblioteca"; else -> "Toca otra vez para confirmar" },
-                "No borra la carpeta del juego ni sus partidas.",
-                titleColor = c.accent,
-                onClick = { if (step == 0) step = 1 else s.forget(g) },
-            ) { T("→", 16.sp, FontWeight.Bold, c.faint) }
-            Divider()
-            RowItem(
-                "Borrar juego por completo",
-                "Borra su carpeta, partidas y accesos. Pide dos confirmaciones.",
-                titleColor = if (c.dark) Color(0xFFFF8E8E) else Color(0xFFC62F3A),
-                onClick = { s.deleting = g },
-            ) { T("→", 16.sp, FontWeight.Bold, c.faint) }
+                Column(
+                    Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    GameTabBody(s, g, tab, profile, compat)
+                    GameFooterActions(s, g)
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        } else {
+            Page(g.title, onBack = { s.optionsFor = null }) {
+                Glass(Modifier.fillMaxWidth(), radius = 20.dp) {
+                    Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        CartridgeCard(s, g, Modifier.width(72.dp).aspectRatio(0.75f), radius = 14.dp) { s.coverEditorFor = g }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            T(g.title, 16.sp, FontWeight.ExtraBold, maxLines = 2)
+                            T(
+                                (profile.label.ifEmpty { g.inspection.engineLabel }) +
+                                    (if (profile.gameVersion.isNotEmpty()) " · v${profile.gameVersion}" else ""),
+                                11.sp, FontWeight.SemiBold, c.muted,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                MiniPill("Jugar", accent = true) { s.play(g) }
+                                MiniPill("Carátula") { s.coverEditorFor = g }
+                                MiniPill("Actualizar") { s.startUpdateGame(g) }
+                                MiniPill("Anclar") { s.pinToHome(g) }
+                            }
+                        }
+                    }
+                }
+                Segmented(tabs, tab) { tab = it }
+                GameTabBody(s, g, tab, profile, compat)
+                GameFooterActions(s, g)
+            }
         }
     }
 }
 
 @Composable
-private fun MiniPill(text: String, accent: Boolean = false, onClick: () -> Unit) {
+private fun GameTabBody(
+    s: AppState,
+    g: Game,
+    tab: Int,
+    profile: io.github.nikalbazu24.gahvoria.core.GameProfile,
+    compat: GameCompat,
+) {
+    when (tab) {
+        0 -> GameSavesTab(s, g)
+        1 -> GameControlsTab(s, g, compat)
+        2 -> GameDisplayTab(s, g, compat)
+        else -> GameEngineTab(s, g, profile, compat)
+    }
+}
+
+@Composable
+private fun GameFooterActions(s: AppState, g: Game) {
+    val c = LocalColors.current
+    val lastErr = remember(g.path, s.coverVersion) { s.lastReport(g) }
+    Glass(Modifier.fillMaxWidth()) {
+        if (lastErr == null) RowItem("Informe de error", "Este juego no ha dejado errores.")
+        else RowItem(
+            "Enviar último informe",
+            "Error del " + DateUtils.getRelativeTimeSpanString(lastErr.first, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) +
+                ": " + GameReport.firstLine(lastErr.second),
+            onClick = { s.sendReport(g, lastErr.second) },
+        ) { T("Enviar", 12.sp, FontWeight.Bold, c.accent) }
+    }
+
+    if (s.creatorMode) {
+        s.mineVersion
+        val mine = s.isMine(g)
+        Glass(Modifier.fillMaxWidth()) {
+            RowItem(
+                "Este juego es mío",
+                "Guarda el historial de sus errores y activa su panel de creador.",
+                role = Role.Switch,
+                onClick = { s.setMine(g, !mine) },
+            ) { Toggle(mine) }
+            if (mine) {
+                Divider()
+                RowItem("Panel de creador", "Resumen, chequeo, informes y pedidos de ajuste.", onClick = { s.openCreator(g) }) {
+                    T("→", 16.sp, FontWeight.Bold, c.faint)
+                }
+            }
+        }
+    }
+
+    var step by remember(g.path) { mutableIntStateOf(0) }
+    Glass(Modifier.fillMaxWidth()) {
+        RowItem(
+            when (step) { 0 -> "Quitar de la biblioteca"; else -> "Toca otra vez para confirmar" },
+            "No borra la carpeta del juego ni sus partidas.",
+            titleColor = c.accent,
+            onClick = { if (step == 0) step = 1 else s.forget(g) },
+        ) { T("→", 16.sp, FontWeight.Bold, c.faint) }
+        Divider()
+        RowItem(
+            "Borrar juego por completo",
+            "Borra su carpeta, partidas y accesos. Pide dos confirmaciones.",
+            titleColor = if (c.dark) Color(0xFFFF8E8E) else Color(0xFFC62F3A),
+            onClick = { s.deleting = g },
+        ) { T("→", 16.sp, FontWeight.Bold, c.faint) }
+    }
+}
+
+@Composable
+private fun MiniPill(text: String, modifier: Modifier = Modifier, accent: Boolean = false, onClick: () -> Unit) {
     val c = LocalColors.current
     val shape = RoundedCornerShape(10.dp)
     Box(
-        Modifier.press(shape, onClick = onClick)
+        modifier.press(shape, onClick = onClick)
             .background(if (accent) c.accent else c.glassStrong, shape)
             .border(1.dp, if (accent) c.accent else c.line, shape)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-    ) { T(text, 11.sp, FontWeight.ExtraBold, if (accent) c.onAccent else c.ink) }
+            .padding(horizontal = 8.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) { T(text, 10.sp, FontWeight.ExtraBold, if (accent) c.onAccent else c.ink, maxLines = 1) }
 }
 
 @Composable
@@ -217,7 +287,7 @@ private fun GameSavesTab(s: AppState, g: Game) {
             )
         }
     }
-    T("Se guardan en ${dir.absolutePath}. Es la misma carpeta que usan Essentia y JoiPlay.", 12.sp, FontWeight.Medium, c.muted)
+    T("Se guardan en ${dir.absolutePath}. Compatible con Essentia y JoiPlay.", 12.sp, FontWeight.Medium, c.muted)
 
     val saver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
         if (uri != null) s.exportSaves(g, uri)
@@ -463,12 +533,11 @@ private fun GameEngineTab(s: AppState, g: Game, profile: io.github.nikalbazu24.g
     }
 }
 
-// -------------------------------------------------------------------- add & install (unified v2)
+// -------------------------------------------------------------------- add & install (side-by-side on Thor)
 
 @Composable
 fun AddScreen(s: AppState) {
     val c = LocalColors.current
-    var mode by remember { mutableIntStateOf(0) }
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) s.inspectFolder(Storage.pathOf(uri))
     }
@@ -479,7 +548,7 @@ fun AddScreen(s: AppState) {
     Page("Instalar o añadir") {
         if (!s.hasAccess) {
             Glass(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     T("Permiso necesario", 16.sp, FontWeight.ExtraBold)
                     T("Primero da acceso a tus archivos en Ajustes. Después vuelve aquí para añadir o descomprimir juegos.", 13.sp, FontWeight.Medium, c.muted)
                     PrimaryButton("Ir a Ajustes", Modifier.fillMaxWidth()) { s.tab = Tab.SETTINGS }
@@ -488,158 +557,195 @@ fun AddScreen(s: AppState) {
             return@Page
         }
 
-        Segmented(listOf("Desde .zip / .rar / .7z", "Carpeta ya extraída"), mode) { mode = it }
+        val archiveCard = @Composable { mod: Modifier ->
+            Column(mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glass(Modifier.fillMaxWidth(), radius = 22.dp) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Tag(".ZIP · .RAR · .7Z", c.accent)
+                        T("Extraer e instalar", 17.sp, FontWeight.ExtraBold)
+                        T("Descomprime en segundo plano en Juegos/, crea el acceso para tu frontend y añade el juego automáticamente.",
+                            13.sp, FontWeight.Medium, c.muted)
+                        PrimaryButton(
+                            if (s.zipPick == null) "Elegir archivo comprimido" else "Elegir otro archivo",
+                            Modifier.fillMaxWidth(),
+                            enabled = s.zipProgress == null,
+                        ) { archivePicker.launch(arrayOf("*/*")) }
+                    }
+                }
+                s.zipPick?.let { pick ->
+                    Glass(Modifier.fillMaxWidth(), radius = 18.dp) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            T(pick.name, 13.sp, FontWeight.ExtraBold)
+                            if (pick.plan != null) {
+                                T("✓ Juego detectado (${pick.kind.label}): ${pick.plan.files} archivos.", 12.sp, FontWeight.Bold, c.ok)
+                                PrimaryButton("Instalar ahora", Modifier.fillMaxWidth(), enabled = s.zipProgress == null) { s.installZip() }
+                            } else {
+                                T(pick.problem ?: "No encontré un juego válido dentro del archivo.", 12.sp, FontWeight.SemiBold, c.warn)
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
-        if (mode == 0) {
-            Glass(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    T("Extraer e instalar en segundo plano", 16.sp, FontWeight.ExtraBold)
-                    T("Elige el .zip, .rar o .7z que descargaste. Gahvoria encuentra la carpeta del juego, la extrae en Juegos/ y lo añade a tu biblioteca (puedes salir de la app mientras termina).",
-                        13.sp, FontWeight.Medium, c.muted)
-                    PrimaryButton(
-                        if (s.zipPick == null) "Elegir .zip, .rar o .7z" else "Elegir otro archivo",
-                        Modifier.fillMaxWidth(),
-                        enabled = s.zipProgress == null,
-                    ) { archivePicker.launch(arrayOf("*/*")) }
-                }
-            }
-            s.zipPick?.let { pick ->
-                Glass(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        T(pick.name, 14.sp, FontWeight.ExtraBold)
-                        if (pick.plan != null) {
-                            T("✓ Juego detectado (${pick.kind.label}): ${pick.plan.files} archivos.", 13.sp, FontWeight.Bold, c.ok)
-                            PrimaryButton("Instalar ahora", Modifier.fillMaxWidth(), enabled = s.zipProgress == null) { s.installZip() }
-                        } else {
-                            T(pick.problem ?: "No encontré un juego válido dentro del archivo.", 13.sp, FontWeight.SemiBold, c.warn)
-                        }
-                    }
-                }
-            }
-        } else {
+        val folderCard = @Composable { mod: Modifier ->
             val f = s.found
-            Glass(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    T("Añadir una carpeta existente", 16.sp, FontWeight.ExtraBold)
-                    T("Elige la carpeta donde está Game.ini o Data. Gahvoria la lee sin mover ni cambiar ningún archivo.", 13.sp, FontWeight.Medium, c.muted)
-                    PrimaryButton(if (f == null) "Elegir carpeta" else "Elegir otra carpeta", Modifier.fillMaxWidth()) { folderPicker.launch(null) }
-                    s.addMessage?.let { T(it, 13.sp, FontWeight.SemiBold, c.warn) }
+            Column(mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glass(Modifier.fillMaxWidth(), radius = 22.dp) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Tag("CARPETA EXISTENTE", c.accent3)
+                        T("Añadir carpeta ya extraída", 17.sp, FontWeight.ExtraBold)
+                        T("Apunta a la carpeta donde está Game.ini o Data. Gahvoria la lee sin mover ni tocar tus archivos.",
+                            13.sp, FontWeight.Medium, c.muted)
+                        SecondaryButton(if (f == null) "Elegir carpeta" else "Elegir otra carpeta", Modifier.fillMaxWidth()) { folderPicker.launch(null) }
+                        s.addMessage?.let { T(it, 12.sp, FontWeight.SemiBold, c.warn) }
+                    }
+                }
+                if (f != null) {
+                    val i = f.inspection
+                    Glass(Modifier.fillMaxWidth(), radius = 18.dp) {
+                        RowItem("Motor", i.engineLabel) {
+                            val (t, col) = when (i.support) {
+                                Support.PLAYABLE -> "Listo" to c.ok
+                                Support.NEXT_PHASE -> "Próxima fase" to c.warn
+                                Support.RESEARCH -> "En investigación" to c.warn
+                                Support.NOT_A_GAME -> "No es un juego" to c.warn
+                            }
+                            T(t, 12.sp, FontWeight.Bold, col)
+                        }
+                        Divider(); RowItem("Título", i.title)
+                        Divider(); RowItem("Carpeta", f.dir.absolutePath)
+                    }
+                    if (i.support == Support.NOT_A_GAME) {
+                        T("No encontré los archivos de un juego en esta carpeta. Elige la carpeta con Game.ini, Data o project.godot.", 12.sp, FontWeight.Medium, c.muted)
+                    } else {
+                        if (i.support != Support.PLAYABLE) T("Puedes añadirlo para tenerlo a mano; se podrá jugar cuando su motor esté listo.", 12.sp, FontWeight.Medium, c.muted)
+                        PrimaryButton("Añadir a la biblioteca", Modifier.fillMaxWidth()) { s.addFound() }
+                    }
                 }
             }
-            if (f != null) {
-                val i = f.inspection
-                Glass(Modifier.fillMaxWidth()) {
-                    RowItem("Motor", i.engineLabel) {
-                        val (t, col) = when (i.support) {
-                            Support.PLAYABLE -> "Listo" to c.ok
-                            Support.NEXT_PHASE -> "Próxima fase" to c.warn
-                            Support.RESEARCH -> "En investigación" to c.warn
-                            Support.NOT_A_GAME -> "No es un juego" to c.warn
-                        }
-                        T(t, 12.sp, FontWeight.Bold, col)
-                    }
-                    Divider(); RowItem("Título", i.title)
-                    Divider(); RowItem("Carpeta", f.dir.absolutePath)
+        }
+
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 600.dp) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    archiveCard(Modifier.weight(1f))
+                    folderCard(Modifier.weight(1f))
                 }
-                if (i.support == Support.NOT_A_GAME) {
-                    T("No encontré los archivos de un juego en esta carpeta. Elige la carpeta que contiene Game.ini, Data o project.godot.", 13.sp, FontWeight.Medium, c.muted)
-                } else {
-                    if (i.support != Support.PLAYABLE) T("Puedes añadirlo para tenerlo a mano; se podrá jugar cuando su motor esté listo.", 13.sp, FontWeight.Medium, c.muted)
-                    PrimaryButton("Añadir a la biblioteca", Modifier.fillMaxWidth()) { s.addFound() }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    archiveCard(Modifier.fillMaxWidth())
+                    folderCard(Modifier.fillMaxWidth())
                 }
             }
         }
     }
 }
 
-// -------------------------------------------------------------------- updates
+// -------------------------------------------------------------------- updates (two-column on Thor)
 
 @Composable
 fun UpdatesScreen(s: AppState) {
     val c = LocalColors.current
     val u = s.update
     Page("Actualizaciones") {
-        Glass(Modifier.fillMaxWidth(), radius = 24.dp) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val badge = when (u) {
-                    is UpdateState.Available, is UpdateState.Downloading, is UpdateState.Ready -> "Nueva versión"
-                    is UpdateState.UpToDate -> "Estás al día"
-                    is UpdateState.Offline -> "Sin conexión"
-                    is UpdateState.NoStable -> "Sin versión estable"
-                    is UpdateState.Failed -> "No se pudo"
-                    else -> "Versión instalada"
-                }
-                T(
-                    badge.uppercase(), 10.sp, FontWeight.ExtraBold, c.accent,
-                    Modifier.clip(CircleShape).background(c.accent.copy(alpha = .16f)).padding(horizontal = 10.dp, vertical = 4.dp),
-                    spacing = 1.4.sp,
-                )
-                val shown = when (u) {
-                    is UpdateState.Available -> u.release.versionName
-                    is UpdateState.Downloading -> u.release.versionName
-                    is UpdateState.Ready -> u.release.versionName
-                    else -> BuildConfig.VERSION_NAME
-                }
-                T("Gahvoria $shown", 30.sp, FontWeight.ExtraBold)
-                T(
+        val heroCard = @Composable { mod: Modifier ->
+            Glass(mod, radius = 24.dp) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val badge = when (u) {
+                        is UpdateState.Available, is UpdateState.Downloading, is UpdateState.Ready -> "Nueva versión"
+                        is UpdateState.UpToDate -> "Estás al día"
+                        is UpdateState.Offline -> "Sin conexión"
+                        is UpdateState.NoStable -> "Sin versión estable"
+                        is UpdateState.Failed -> "No se pudo"
+                        else -> "Versión instalada"
+                    }
+                    Tag(badge.uppercase(), c.accent)
+                    val shown = when (u) {
+                        is UpdateState.Available -> u.release.versionName
+                        is UpdateState.Downloading -> u.release.versionName
+                        is UpdateState.Ready -> u.release.versionName
+                        else -> BuildConfig.VERSION_NAME
+                    }
+                    T("Gahvoria $shown", 28.sp, FontWeight.ExtraBold)
+                    T(
+                        when (u) {
+                            is UpdateState.Available -> "Tienes la ${BuildConfig.VERSION_NAME}. Se descarga, se comprueba que sea Gahvoria y luego Android te pide confirmar. Tus juegos y partidas no se tocan."
+                            is UpdateState.Downloading -> "Descargando… No cierres Gahvoria."
+                            is UpdateState.Ready -> "Lista para instalar. Android te pedirá confirmar."
+                            is UpdateState.UpToDate -> "No hay una versión más nueva."
+                            is UpdateState.Offline -> "No pude revisar. Comprueba tu conexión."
+                            is UpdateState.NoStable -> "Todavía no hay una versión estable publicada. Elige «Todas las versiones» para recibir las de prueba."
+                            is UpdateState.Failed -> u.message
+                            is UpdateState.Checking -> "Buscando…"
+                            else -> "Gahvoria nunca instala nada sin que lo confirmes."
+                        },
+                        13.sp, FontWeight.Medium, c.muted,
+                    )
+                    if (u is UpdateState.Downloading) ProgressBar(u.progress)
                     when (u) {
-                        is UpdateState.Available -> "Tienes la ${BuildConfig.VERSION_NAME}. Se descarga, se comprueba que sea Gahvoria y luego Android te pide confirmar. Tus juegos y partidas no se tocan."
-                        is UpdateState.Downloading -> "Descargando… No cierres Gahvoria."
-                        is UpdateState.Ready -> "Lista para instalar. Android te pedirá confirmar."
-                        is UpdateState.UpToDate -> "No hay una versión más nueva."
-                        is UpdateState.Offline -> "No pude revisar. Comprueba tu conexión."
-                        is UpdateState.NoStable -> "Todavía no hay una versión estable publicada. Elige «Todas las versiones» abajo para recibir las de prueba."
-                        is UpdateState.Failed -> u.message
-                        is UpdateState.Checking -> "Buscando…"
-                        else -> "Gahvoria nunca instala nada sin que lo confirmes."
-                    },
-                    13.sp, FontWeight.Medium, c.muted,
-                )
-                if (u is UpdateState.Downloading) ProgressBar(u.progress)
-                when (u) {
-                    is UpdateState.Available -> PrimaryButton("Descargar e instalar", Modifier.fillMaxWidth()) { s.downloadUpdate(u.release) }
-                    is UpdateState.Ready -> PrimaryButton("Instalar", Modifier.fillMaxWidth()) { s.installReady(u) }
-                    is UpdateState.Downloading, is UpdateState.Checking -> {}
-                    else -> PrimaryButton("Buscar actualización", Modifier.fillMaxWidth()) { s.checkUpdate() }
+                        is UpdateState.Available -> PrimaryButton("Descargar e instalar", Modifier.fillMaxWidth()) { s.downloadUpdate(u.release) }
+                        is UpdateState.Ready -> PrimaryButton("Instalar", Modifier.fillMaxWidth()) { s.installReady(u) }
+                        is UpdateState.Downloading, is UpdateState.Checking -> {}
+                        else -> PrimaryButton("Buscar actualización", Modifier.fillMaxWidth()) { s.checkUpdate() }
+                    }
                 }
             }
         }
-        Glass(Modifier.fillMaxWidth()) {
-            RowItem(
-                "Todas las versiones",
-                "Recibes cada mejora en cuanto está lista. Puede traer cambios a medio probar.",
-                role = Role.RadioButton,
-                onClick = { s.chooseChannel(io.github.nikalbazu24.gahvoria.core.UpdateChannel.DEV) },
-            ) { Radio(s.updateChannel == io.github.nikalbazu24.gahvoria.core.UpdateChannel.DEV) }
-            Divider()
-            RowItem(
-                "Solo versiones estables",
-                "Recibes únicamente las que el equipo marcó como listas.",
-                role = Role.RadioButton,
-                onClick = { s.chooseChannel(io.github.nikalbazu24.gahvoria.core.UpdateChannel.STABLE) },
-            ) { Radio(s.updateChannel == io.github.nikalbazu24.gahvoria.core.UpdateChannel.STABLE) }
+        val channelCards = @Composable { mod: Modifier ->
+            Column(mod, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Glass(Modifier.fillMaxWidth()) {
+                    RowItem(
+                        "Todas las versiones",
+                        "Recibes cada mejora en cuanto está lista.",
+                        role = Role.RadioButton,
+                        onClick = { s.chooseChannel(io.github.nikalbazu24.gahvoria.core.UpdateChannel.DEV) },
+                    ) { Radio(s.updateChannel == io.github.nikalbazu24.gahvoria.core.UpdateChannel.DEV) }
+                    Divider()
+                    RowItem(
+                        "Solo versiones estables",
+                        "Recibes únicamente las marcadas como estables.",
+                        role = Role.RadioButton,
+                        onClick = { s.chooseChannel(io.github.nikalbazu24.gahvoria.core.UpdateChannel.STABLE) },
+                    ) { Radio(s.updateChannel == io.github.nikalbazu24.gahvoria.core.UpdateChannel.STABLE) }
+                }
+                Glass(Modifier.fillMaxWidth()) {
+                    RowItem("Buscar sola", "Al abrir Gahvoria, como mucho cada 6 horas.", role = Role.Switch,
+                        onClick = { s.chooseAutoCheck(!s.autoCheck) }) { Toggle(s.autoCheck) }
+                    Divider()
+                    RowItem("Última comprobación", if (s.lastCheck == 0L) "Nunca" else DateUtils.getRelativeTimeSpanString(s.lastCheck,
+                        System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString())
+                }
+            }
         }
-        Glass(Modifier.fillMaxWidth()) {
-            RowItem("Buscar sola", "Al abrir Gahvoria, como mucho cada 6 horas.", role = Role.Switch,
-                onClick = { s.chooseAutoCheck(!s.autoCheck) }) { Toggle(s.autoCheck) }
-            Divider()
-            RowItem("Última comprobación", if (s.lastCheck == 0L) "Nunca" else DateUtils.getRelativeTimeSpanString(s.lastCheck,
-                System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString())
+
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            if (maxWidth >= 600.dp) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    heroCard(Modifier.weight(1f))
+                    channelCards(Modifier.weight(1f))
+                }
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    heroCard(Modifier.fillMaxWidth())
+                    channelCards(Modifier.fillMaxWidth())
+                }
+            }
         }
     }
 }
 
-// -------------------------------------------------------------------- settings
+// -------------------------------------------------------------------- settings (full-width dual-pane on Thor)
 
 private enum class Sec(val title: String, val hint: String, val words: String) {
     ESSENTIAL("Lo esencial", "Acceso a tus archivos", "acceso permiso archivos"),
     CONTROLLER("Mando global", "Botones y combos (AYN Thor)", "mando control gamepad botones combos thor turbo autofire"),
-    LOOK("Apariencia", "Claro, oscuro y colores", "apariencia colores paleta estilo tema modo oscuro claro sistema"),
     FILES("Frontends y accesos", "Díptico, Daijishō, ES-DE", "accesos launcher frontend diptico daijisho es-de cocoon iisu carpeta atajos"),
+    LOOK("Apariencia", "Claro, oscuro y 11 paletas", "apariencia colores paleta estilo tema modo oscuro claro sistema icono"),
     COVERS("Carátulas", "Imágenes de los juegos", "caratulas portadas imagenes internet catalogo"),
-    REPORTS("Informes", "Cuando un juego falla", "informes errores enviar drive"),
     TRANSLATE("Traducción", "Juegos en otro idioma", "traduccion traductor idioma ingles"),
-    CREATOR("Creadores", "Probar y enlazar tu juego", "creadores creador panel fangame juego propio errores informes chequeo tienda"),
+    REPORTS("Informes", "Cuando un juego falla", "informes errores enviar drive"),
+    CREATOR("Creadores", "Probar tu fan game", "creadores creador panel fangame juego propio errores informes chequeo"),
     ABOUT("Acerca de", "Versión e introducción", "acerca version introduccion licencias motor");
 
     fun matches(q: String): Boolean {
@@ -656,11 +762,11 @@ private fun secColor(sec: Sec): Color {
     return when (sec) {
         Sec.ESSENTIAL -> c.accent
         Sec.CONTROLLER -> c.ok
-        Sec.LOOK -> c.accent2
         Sec.FILES -> c.accent3
+        Sec.LOOK -> c.accent2
         Sec.COVERS -> c.ok
-        Sec.REPORTS -> c.warn
         Sec.TRANSLATE -> c.accent2
+        Sec.REPORTS -> c.warn
         Sec.CREATOR -> c.accent3
         Sec.ABOUT -> c.muted
     }
@@ -676,32 +782,32 @@ fun SettingsScreen(s: AppState) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 600.dp
         if (wide) {
-            Row(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                Column(Modifier.width(224.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    T("Ajustes", 22.sp, FontWeight.ExtraBold, modifier = Modifier.height(44.dp))
+            Row(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Column(Modifier.width(228.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    T("Ajustes", 21.sp, FontWeight.ExtraBold, modifier = Modifier.height(40.dp))
                     SettingsSearch(query) { query = it }
                     for (sec in Sec.entries) {
                         val on = sec == picked && query.isBlank()
                         val dim = !sec.matches(query)
                         val col = secColor(sec)
-                        val shape = RoundedCornerShape(16.dp)
+                        val shape = RoundedCornerShape(14.dp)
                         Row(
                             Modifier.fillMaxWidth().press(shape, role = Role.Tab) { picked = sec; query = "" }
                                 .background(if (on) col.copy(alpha = .22f) else c.glass, shape)
-                                .border(if (on) 2.dp else 1.dp, if (on) col else c.line, shape)
-                                .padding(horizontal = 14.dp, vertical = 11.dp).alpha(if (dim) .4f else 1f),
+                                .border(if (on) 1.5.dp else 1.dp, if (on) col else c.line, shape)
+                                .padding(horizontal = 12.dp, vertical = 10.dp).alpha(if (dim) .4f else 1f),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(col))
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(col))
                             Spacer(Modifier.size(10.dp))
                             Column {
                                 T(sec.title, 13.sp, FontWeight.Bold)
-                                T(sec.hint, 11.sp, FontWeight.Medium, c.muted)
+                                T(sec.hint, 11.sp, FontWeight.Medium, c.muted, maxLines = 1)
                             }
                         }
                     }
                 }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 56.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(top = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     val list = if (query.isBlank()) listOf(picked) else shown
                     if (list.isEmpty()) T("No encontré ese ajuste.", 13.sp, FontWeight.Medium, c.muted)
                     for (sec in list) { Label(sec.title, secColor(sec)); SecContent(s, sec) }
@@ -720,7 +826,7 @@ fun SettingsScreen(s: AppState) {
                     shown.forEachIndexed { i, sec ->
                         if (i > 0) Divider()
                         RowItem(sec.title, sec.hint, onClick = { open = sec; query = "" }) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(secColor(sec)))
+                            Box(Modifier.size(9.dp).clip(CircleShape).background(secColor(sec)))
                             Spacer(Modifier.size(10.dp))
                             T("›", 18.sp, FontWeight.Bold, c.faint)
                         }
@@ -734,20 +840,20 @@ fun SettingsScreen(s: AppState) {
 @Composable
 internal fun SettingsSearch(query: String, hint: String = "Buscar un ajuste", onChange: (String) -> Unit) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(13.dp)
     androidx.compose.foundation.text.BasicTextField(
         query, onChange, singleLine = true,
-        textStyle = androidx.compose.ui.text.TextStyle(color = c.ink, fontSize = 14.sp, fontWeight = FontWeight.Medium, fontFamily = Montserrat),
+        textStyle = androidx.compose.ui.text.TextStyle(color = c.ink, fontSize = 13.sp, fontWeight = FontWeight.Medium, fontFamily = Montserrat),
         cursorBrush = androidx.compose.ui.graphics.SolidColor(c.accent),
-        modifier = Modifier.fillMaxWidth().background(c.glass, shape).border(1.dp, c.line, shape).padding(horizontal = 14.dp, vertical = 12.dp),
-        decorationBox = { inner -> Box { if (query.isEmpty()) T(hint, 14.sp, FontWeight.Medium, c.faint); inner() } },
+        modifier = Modifier.fillMaxWidth().background(c.glass, shape).border(1.dp, c.line, shape).padding(horizontal = 13.dp, vertical = 10.dp),
+        decorationBox = { inner -> Box { if (query.isEmpty()) T(hint, 13.sp, FontWeight.Medium, c.faint); inner() } },
     )
 }
 
 @Composable
 private fun SecContent(s: AppState, sec: Sec) {
     val c = LocalColors.current
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         when (sec) {
             Sec.ESSENTIAL -> {
                 Glass(Modifier.fillMaxWidth()) {
@@ -762,33 +868,8 @@ private fun SecContent(s: AppState, sec: Sec) {
                 }
             }
             Sec.CONTROLLER -> {
-                T("Este perfil se usa en todos los juegos que no tengan su propio mapeo personalizado. Ideal para configurar tu AYN Thor una sola vez.", 12.sp, FontWeight.Medium, c.muted)
+                T("Este perfil se usa en todos los juegos que no tengan su propio mapeo personalizado. Configura tu AYN Thor una sola vez.", 12.sp, FontWeight.Medium, c.muted)
                 ControllerEditor(s, game = null)
-            }
-            Sec.LOOK -> {
-                Segmented(listOf("Sistema", "Oscuro", "Claro"), ThemeMode.entries.indexOf(s.mode)) { s.chooseMode(ThemeMode.entries[it]) }
-                Glass(Modifier.fillMaxWidth()) {
-                    RowItem(
-                        "Cambiar también el icono",
-                        "El icono de Gahvoria en tu inicio toma los colores elegidos.",
-                        role = Role.Switch,
-                        onClick = { s.chooseIconFollows(!s.iconFollows) },
-                    ) { Toggle(s.iconFollows) }
-                }
-                Glass(Modifier.fillMaxWidth()) {
-                    Palettes.all.forEachIndexed { i, p ->
-                        if (i > 0) Divider()
-                        RowItem(p.name, if (i == 0) "Principal" else null, role = Role.RadioButton, onClick = { s.choosePalette(p.id) }) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                for (v in listOf(p.dark.accent, p.dark.accent2, p.dark.accent3)) {
-                                    Box(Modifier.size(18.dp).clip(CircleShape).background(Color(v.toInt())).border(2.dp, c.bg2, CircleShape))
-                                }
-                            }
-                            Spacer(Modifier.size(12.dp))
-                            Radio(s.palette == p.id)
-                        }
-                    }
-                }
             }
             Sec.FILES -> {
                 val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -808,10 +889,35 @@ private fun SecContent(s: AppState, sec: Sec) {
                     }
                 }
             }
+            Sec.LOOK -> {
+                Segmented(listOf("Sistema", "Oscuro", "Claro"), ThemeMode.entries.indexOf(s.mode)) { s.chooseMode(ThemeMode.entries[it]) }
+                Glass(Modifier.fillMaxWidth()) {
+                    RowItem(
+                        "Cambiar también el icono",
+                        "El nuevo icono de Gahvoria en tu inicio toma los colores elegidos.",
+                        role = Role.Switch,
+                        onClick = { s.chooseIconFollows(!s.iconFollows) },
+                    ) { Toggle(s.iconFollows) }
+                }
+                Glass(Modifier.fillMaxWidth()) {
+                    Palettes.all.forEachIndexed { i, p ->
+                        if (i > 0) Divider()
+                        RowItem(p.name, if (i == 0) "Principal" else null, role = Role.RadioButton, onClick = { s.choosePalette(p.id) }) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                for (v in listOf(p.dark.accent, p.dark.accent2, p.dark.accent3)) {
+                                    Box(Modifier.size(18.dp).clip(CircleShape).background(Color(v.toInt())).border(2.dp, c.bg2, CircleShape))
+                                }
+                            }
+                            Spacer(Modifier.size(12.dp))
+                            Radio(s.palette == p.id)
+                        }
+                    }
+                }
+            }
             Sec.COVERS -> Glass(Modifier.fillMaxWidth()) {
                 RowItem(
                     "Buscar imágenes en Internet",
-                    "La imagen oficial cuando el juego está en el catálogo; si no, una de su carpeta. Tus carátulas personalizadas siempre tienen prioridad.",
+                    "Busca la carátula cuando el juego está en el catálogo de portadas; si no, usa la de su carpeta. Tus carátulas personalizadas siempre tienen prioridad.",
                     role = Role.Switch,
                     onClick = { s.chooseCoversOnline(!s.coversOnline) },
                 ) { Toggle(s.coversOnline) }

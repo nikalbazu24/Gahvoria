@@ -389,19 +389,6 @@ class CoreTest {
         assertEquals(1, SaveBackup.readFolder(a).size)
     }
 
-    @Test fun theStoreCatalogOnlyKeepsSecurePagesAndFilters() {
-        val json = File("app/src/main/assets/store.json").takeIf { it.exists() }?.readText()
-            ?: File("../app/src/main/assets/store.json").readText()
-        val all = StoreCatalog.parse(json)
-        assertTrue(all.size >= 8)
-        assertTrue(all.all { it.page.startsWith("https://") && !it.tested })
-        assertEquals(1, StoreCatalog.parse("{\"games\":[{\"title\":\"A\",\"page\":\"https://x.y\"},{\"title\":\"B\",\"page\":\"http://x.y\"}]}").size)
-        assertTrue(StoreCatalog.filter(all, "all", false, "Pokémon Insurgence").isNotEmpty())
-        assertTrue(StoreCatalog.filter(all, "en", false, "").all { it.lang == "en" })
-        assertTrue(StoreCatalog.filter(all, "all", true, "").isEmpty())
-        assertEquals("Insurgence", StoreCatalog.filter(all, "all", false, "insurgence").first().title)
-    }
-
     @Test fun aZipIsInstalledOnlyAsAGameAndNeverEscapes() {
         fun zip(vararg e: Pair<String, String>): ByteArray {
             val b = java.io.ByteArrayOutputStream()
@@ -464,19 +451,6 @@ class CoreTest {
         assertTrue(packed.any { it.title.contains("comprimido") })
     }
 
-    @Test fun storeVersionsCompareByNumberNotByText() {
-        assertTrue(StoreCatalog.isNewer("1.10", "1.9"))
-        assertTrue(StoreCatalog.isNewer("v2.0", "1.5.3"))
-        assertFalse(StoreCatalog.isNewer("1.2", "1.2.0"))
-        assertFalse(StoreCatalog.isNewer("1.2", "1.3"))
-        assertFalse(StoreCatalog.isNewer("", "1.0"))
-        assertFalse(StoreCatalog.isNewer("2.0", ""))
-        val list = StoreCatalog.parse("""{"games":[{"title":"Mi Juego","page":"https://x.dev","aliases":["Mi Juego Remake"],"version":" 1.3 "}]}""")
-        assertEquals("1.3", list[0].version)
-        assertTrue(StoreCatalog.match(list, "mi juego remake") != null)
-        assertNull(StoreCatalog.match(list, "Otro"))
-    }
-
     @Test fun theErrorHistoryKeepsTheLatestAndSkipsRepeats() {
         val log = CreatorLog(Files.createTempDirectory("clog").toFile(), keep = 3)
         val key = log.key("/juegos/Mi Juego", "Mi Juego")
@@ -504,7 +478,6 @@ class CoreTest {
         assertFalse(bare.contains("Datos del juego") || bare.contains("Último informe"))
         val full = CreatorText.request(0, "Se cierra", sum, "boom")
         assertTrue(full.contains("Datos del juego") && full.contains("Último informe") && full.contains("boom"))
-        assertTrue(CreatorText.proposal("A", "https://a", "Español", "yo", "x").contains("Detectado por Gahvoria: x"))
     }
 
     @Test fun updateChannelsPointToTheirOwnFolder() {
@@ -558,24 +531,6 @@ class CoreTest {
             assertTrue("falta ic_fg_${p.id}", File("src/main/res/drawable/ic_fg_${p.id}.xml").exists())
             assertTrue("falta ic_launcher_${p.id}", File("src/main/res/mipmap-anydpi-v26/ic_launcher_${p.id}.xml").exists())
         }
-    }
-
-    @Test fun storeImageFromPageMetadata() {
-        val html = """<head><meta property="og:title" content="x"><meta content="/img/portada.png?a=1&amp;b=2" property="og:image"></head>"""
-        assertEquals("https://sitio.com/img/portada.png?a=1&b=2", StoreImages.ogImage(html, "https://sitio.com/juego/"))
-        assertEquals("https://cdn.com/t.jpg", StoreImages.ogImage("""<meta name='twitter:image' content='https://cdn.com/t.jpg'>""", "https://sitio.com/"))
-        assertEquals(null, StoreImages.ogImage("""<meta property="og:image" content="http://sitio.com/a.jpg">""", "https://sitio.com/"))
-        assertEquals(null, StoreImages.ogImage("<html></html>", "https://sitio.com/"))
-        assertTrue(!StoreImages.hasUsefulImage("https://mega.nz/folder/abc"))
-        assertTrue(!StoreImages.hasUsefulImage("https://www.mediafire.com/file/x"))
-        assertTrue(StoreImages.hasUsefulImage("https://p-insurgence.com/"))
-    }
-
-    @Test fun bundledStoreParsesAndHasCreators() {
-        val games = StoreCatalog.parse(File("src/main/assets/store.json").readText())
-        assertTrue(games.size >= 12)
-        assertTrue(games.all { it.creator.isNotBlank() && it.description.isNotBlank() })
-        assertEquals(games.size, games.map { it.id }.toSet().size)
     }
 
     @Test fun depthModesAndAnglesAgree() {
