@@ -350,11 +350,13 @@ public class GameActivity extends SDLActivity
             //noinspection ResultOfMethodCallIgnored
             scripts.mkdirs();
             setenv("ESSENTIA_ISEQ_DIR", scripts.getAbsolutePath());
-            // Windows folders some games use (e.g. Dir.chdir(ENV["TEMP"]))
+            // Windows folders some games use (e.g. Dir.chdir(ENV["TEMP"]), ENV["USERPROFILE"], ENV["APPDATA"])
             File tmp = new File(getCacheDir(), "game-tmp");
             //noinspection ResultOfMethodCallIgnored
             tmp.mkdirs();
             for (String k : new String[]{"TEMP", "TMP", "TMPDIR"}) setenv(k, tmp.getAbsolutePath());
+            for (String k : new String[]{"USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOME"}) setenv(k, saveDir.getAbsolutePath());
+            setenv("USERNAME", "Player");
             String rtp = i.getStringExtra(EXTRA_RTP_ROOT);
             setenv("ESSENTIA_RTP", rtp == null || rtp.isEmpty() ? "" : findRtp(game, new File(rtp)));
             setenv("SDL_ACCELEROMETER_AS_JOYSTICK", "0");

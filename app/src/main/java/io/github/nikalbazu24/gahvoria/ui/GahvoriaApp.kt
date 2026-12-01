@@ -92,7 +92,6 @@ fun GahvoriaApp(s: AppState) {
                     val progress = s.activeProgress
 
                     Column(Modifier.fillMaxSize().then(blurred)) {
-                        Box(Modifier.weight(1f).fillMaxWidth()) { AppContent(s) }
                         if (progress != null) {
                             Box(
                                 Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 12.dp, vertical = 4.dp),
@@ -100,10 +99,11 @@ fun GahvoriaApp(s: AppState) {
                             ) {
                                 TaskProgressBanner(
                                     p = progress,
-                                    modifier = if (wide) Modifier.widthIn(max = 560.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
+                                    modifier = if (wide) Modifier.widthIn(max = 520.dp).fillMaxWidth() else Modifier.fillMaxWidth(),
                                 )
                             }
                         }
+                        Box(Modifier.weight(1f).fillMaxWidth()) { AppContent(s) }
                         Box(
                             Modifier.fillMaxWidth().padding(horizontal = if (wide) 18.dp else 12.dp, vertical = if (wide) 7.dp else 8.dp),
                             contentAlignment = Alignment.Center,
@@ -124,8 +124,7 @@ fun GahvoriaApp(s: AppState) {
                     if (s.notificationsOpen) NotificationsDialog(s)
                     s.intro?.let { IntroScreen(it, s.introIsUpdate) { s.finishIntro() } }
                     s.notice?.let { n ->
-                        val bottomOffset = (if (wide) 66.dp else 82.dp) + (if (progress != null) 66.dp else 0.dp)
-                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomOffset)) { s.notice = null }
+                        NoticeCard(n, Modifier.align(Alignment.BottomCenter).padding(bottom = if (wide) 66.dp else 82.dp)) { s.notice = null }
                     }
                 }
             }
@@ -149,13 +148,13 @@ private fun AppContent(s: AppState) {
 }
 
 /**
- * Global floating progress bar shown above the bottom dock whenever Gahvoria is downloading,
- * installing an archive, or updating a game (smooth determinate gradient or sliding indeterminate bar).
+ * Compact top progress bar shown across all screens whenever Gahvoria is downloading,
+ * installing an archive, or updating a game (thin 4dp determinate or smooth sliding bar).
  */
 @Composable
 private fun TaskProgressBanner(p: AppState.TaskProgress, modifier: Modifier) {
     val c = LocalColors.current
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(12.dp)
     val smoothFrac by animateFloatAsState(
         targetValue = (p.fraction ?: 0f).coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = 180),
@@ -172,29 +171,34 @@ private fun TaskProgressBanner(p: AppState.TaskProgress, modifier: Modifier) {
     Column(
         modifier
             .clip(shape)
-            .background(c.bg2.copy(alpha = .95f))
-            .border(1.dp, c.accent.copy(alpha = .42f), shape)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
-        verticalArrangement = Arrangement.spacedBy(7.dp),
+            .background(c.bg2.copy(alpha = .94f))
+            .border(1.dp, c.accent.copy(alpha = .38f), shape)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(c.accent))
-            Column(Modifier.weight(1f)) {
-                T(p.title, 12.sp, FontWeight.ExtraBold, c.ink, maxLines = 1)
-                if (p.detail.isNotBlank()) T(p.detail, 11.sp, FontWeight.Medium, c.muted, maxLines = 1)
-            }
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(c.accent))
+            T(
+                if (p.detail.isNotBlank()) "${p.title} · ${p.detail}" else p.title,
+                11.sp,
+                FontWeight.Bold,
+                c.ink,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+            )
             val pctText = p.fraction?.let { "${(it.coerceIn(0f, 1f) * 100).toInt()} %" } ?: "…"
-            Box(
-                Modifier.clip(CircleShape).background(c.accent.copy(alpha = .16f)).padding(horizontal = 8.dp, vertical = 3.dp),
-            ) {
-                T(pctText, 10.sp, FontWeight.ExtraBold, c.accent)
-            }
+            T(pctText, 10.sp, FontWeight.ExtraBold, c.accent)
         }
 
         if (p.fraction != null) {
-            ProgressBar(smoothFrac)
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape).background(c.glassStrong)) {
+                Box(
+                    Modifier.fillMaxWidth(smoothFrac.coerceIn(0f, 1f)).height(4.dp).clip(CircleShape)
+                        .background(Brush.horizontalGradient(listOf(c.accent, c.accent2, c.accent3))),
+                )
+            }
         } else {
-            Canvas(Modifier.fillMaxWidth().height(8.dp).clip(CircleShape)) {
+            Canvas(Modifier.fillMaxWidth().height(4.dp).clip(CircleShape)) {
                 drawRoundRect(c.glassStrong, cornerRadius = CornerRadius(size.height / 2f))
                 val segW = size.width * 0.36f
                 val left = size.width * slide

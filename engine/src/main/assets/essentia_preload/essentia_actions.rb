@@ -245,7 +245,8 @@ module EssentiaActions
 
     def screenshot
       return ack('shot fail') if SHOTS.empty?
-      name = File.join(SHOTS, "Essentia_#{Time.now.strftime('%Y%m%d_%H%M%S')}.png")
+      Dir.mkdir(SHOTS) unless File.directory?(SHOTS)
+      name = File.join(SHOTS, "Gahvoria_#{Time.now.strftime('%Y%m%d_%H%M%S')}.png")
       Graphics.screenshot(name)
       ack("shot #{name}")
     rescue Exception

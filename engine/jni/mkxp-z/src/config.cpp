@@ -312,13 +312,34 @@ try { exp } catch (...) {}
         }
     }
 
-    // Essentia: if the game doesn't bring its own preload scripts, load the bundled
-    // compatibility scripts (from the APK assets) so older games that call Windows
-    // functions (Win32API / kernel32 / user32) or Ruby 1.8 methods keep working.
-    if (preloadScripts.empty()) {
-        preloadScripts.push_back("essentia_preload/ruby_classic_wrap.rb");
-        preloadScripts.push_back("essentia_preload/mkxp_wrap.rb");
-        preloadScripts.push_back("essentia_preload/win32_wrap.rb");
+    // Essentia: ensure core compatibility preloads (Win32API / MKXP / Ruby classic helpers)
+    // are always loaded even when a game ships its own mkxp.json with custom preloadScript entries.
+    {
+        auto hasPreload = [&](const char *suffix) {
+            for (const auto &p : preloadScripts) {
+                if (p.size() >= strlen(suffix) &&
+                    p.compare(p.size() - strlen(suffix), strlen(suffix), suffix) == 0)
+                    return true;
+            }
+            return false;
+        };
+        const char *coreWraps[] = {
+            "essentia_preload/ruby_classic_wrap.rb",
+            "essentia_preload/mkxp_wrap.rb",
+            "essentia_preload/win32_wrap.rb",
+        };
+        const char *coreNames[] = {
+            "ruby_classic_wrap.rb",
+            "mkxp_wrap.rb",
+            "win32_wrap.rb",
+        };
+        size_t insertPos = 0;
+        for (int k = 0; k < 3; ++k) {
+            if (!hasPreload(coreNames[k])) {
+                preloadScripts.insert(preloadScripts.begin() + insertPos, coreWraps[k]);
+                insertPos++;
+            }
+        }
     }
 
     // Essentia: compatibility helpers for every game (Windows programs, Ruby 1.8 syntax).
@@ -336,9 +357,10 @@ try { exp } catch (...) {}
     // Essentia: live map for the second screen (only when the app asks for it)
     {
         const char *live = getenv("ESSENTIA_LIVE_FILE");
-        if (live && *live)
+        if (live && *live) {
             preloadScripts.push_back("essentia_preload/essentia_live.rb");
             preloadScripts.push_back("essentia_preload/essentia_diagnostics.rb");
+        }
     }
 
     // Essentia: quick actions (turbo, screenshots, team/bag/save from the panel)

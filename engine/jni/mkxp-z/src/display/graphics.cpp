@@ -1330,7 +1330,11 @@ void Graphics::update(bool checkForShutdown) {
         return;
     
     if (p->fpsLimiter.frameSkipRequired()) {
+#ifdef MKXPZ_BUILD_ANDROID
+        if (p->useFrameSkip || p->frameRate > 60) {
+#else
         if (p->useFrameSkip) {
+#endif
             /* Skip frame */
             p->fpsLimiter.delay();
             ++p->frameCount;
@@ -1480,7 +1484,11 @@ DEF_ATTR_RD_SIMPLE(Graphics, FrameRate, int, p->frameRate)
 DEF_ATTR_SIMPLE(Graphics, FrameCount, int, p->frameCount)
 
 void Graphics::setFrameRate(int value) {
+#ifdef MKXPZ_BUILD_ANDROID
+    p->frameRate = clamp(value, 10, 300);
+#else
     p->frameRate = clamp(value, 10, 120);
+#endif
     
     if (p->threadData->config.syncToRefreshrate)
         return;
@@ -1499,6 +1507,14 @@ double Graphics::averageFrameRate() {
 void Graphics::wait(int duration) {
     for (int i = 0; i < duration; ++i) {
         p->checkShutDownReset();
+#ifdef MKXPZ_BUILD_ANDROID
+        if (p->frameRate > 60 && p->fpsLimiter.frameSkipRequired()) {
+            p->fpsLimiter.delay();
+            ++p->frameCount;
+            p->threadData->ethread->notifyFrame();
+            continue;
+        }
+#endif
         p->redrawScreen();
     }
 }

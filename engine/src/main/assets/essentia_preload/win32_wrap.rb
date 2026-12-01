@@ -379,8 +379,8 @@ module Win32API_Impl
 		class GetSystemMetrics
 			def call(args)
 				case args[0]
-				when 0 then Graphics.width
-				when 1 then Graphics.height
+				when 0, 16, 78 then Graphics.width
+				when 1, 17, 79 then Graphics.height
 				else 0
 				end
 			end
@@ -392,6 +392,23 @@ module Win32API_Impl
 				1
 			end
 		end
+
+		class GetDesktopWindow
+			def call(args); RGSS_HWND; end
+		end
+
+		class GetWindowThreadProcessId
+			def call(args); 1; end
+		end
+
+		class MessageBoxA
+			def call(args)
+				System.puts("[MessageBox] #{args[2]}: #{args[1]}") rescue nil
+				1 # IDOK
+			end
+		end
+		class MessageBox < MessageBoxA; end
+		class MessageBoxW < MessageBoxA; end
 
 		class WindowDone
 			def call(args); 1; end
@@ -408,12 +425,303 @@ module Win32API_Impl
 		class GetWindowLong < GetWindowLongA; end
 		class GetWindowLongW < GetWindowLongA; end
 	end
+
+	# ------------------------------------------------------------------ Kernel32
+	module Kernel32
+		def self.write_cstr(dst, text, max_len = nil)
+			return 0 unless dst.is_a?(String)
+			s = text.to_s
+			limit = max_len.is_a?(Integer) && max_len > 0 ? (max_len - 1) : (dst.length - 1)
+			limit = dst.length - 1 if limit >= dst.length
+			limit = 0 if limit < 0
+			out = s[0, limit] || ""
+			memcpy_string(dst, out)
+			dst.setbyte(out.length, 0) if out.length < dst.length
+			out.length
+		end
+
+		def self.read_ini(path, section, key)
+			return nil unless path.is_a?(String) && !path.empty?
+			p = path.tr('\\', '/')
+			return nil unless File.file?(p)
+			sec_want = section.to_s.strip.downcase
+			key_want = key.to_s.strip.downcase
+			cur_sec = ""
+			File.open(p, 'rb') do |f|
+				f.each_line do |line|
+					l = line.strip
+					next if l.empty? || l[0, 1] == ';' || l[0, 1] == '#'
+					if l[0, 1] == '[' && l[-1, 1] == ']'
+						cur_sec = l[1..-2].strip.downcase
+					elsif cur_sec == sec_want && (eq = l.index('='))
+						k = l[0, eq].strip.downcase
+						if k == key_want
+							return l[(eq + 1)..-1].to_s.strip
+						end
+					end
+				end
+			end
+			nil
+		rescue Exception
+			nil
+		end
+
+		def self.tick_ms
+			if defined?(Process) && Process.respond_to?(:clock_gettime)
+				(Process.clock_gettime(Process::CLOCK_MONOTONIC) * 1000).to_i & 0x7FFFFFFF
+			else
+				(Time.now.to_f * 1000).to_i & 0x7FFFFFFF
+			end
+		end
+
+		class GetPrivateProfileStringA
+			def call(args)
+				sec, key, default_val, buf, size, filename = args[0], args[1], args[2], args[3], args[4], args[5]
+				val = Kernel32.read_ini(filename, sec, key)
+				val = default_val.to_s if val.nil?
+				Kernel32.write_cstr(buf, val, size)
+			end
+		end
+		class GetPrivateProfileString < GetPrivateProfileStringA; end
+		class GetPrivateProfileStringW < GetPrivateProfileStringA; end
+
+		class GetPrivateProfileIntA
+			def call(args)
+				sec, key, default_val, filename = args[0], args[1], args[2], args[3]
+				val = Kernel32.read_ini(filename, sec, key)
+				val.nil? ? default_val.to_i : val.to_i
+			end
+		end
+		class GetPrivateProfileInt < GetPrivateProfileIntA; end
+		class GetPrivateProfileIntW < GetPrivateProfileIntA; end
+
+		class WritePrivateProfileStringA
+			def call(args)
+				sec, key, val, filename = args[0], args[1], args[2], args[3]
+				return 0 unless filename.is_a?(String) && !filename.empty?
+				p = filename.tr('\\', '/')
+				lines = File.file?(p) ? File.read(p).split(/\r?\n/, -1) : []
+				sec_hdr = "[#{sec}]"
+				sec_low = sec.to_s.strip.downcase
+				key_low = key.to_s.strip.downcase
+				in_sec = false
+				found_sec = false
+				written = false
+				out = []
+				lines.each do |l|
+					st = l.strip
+					if st[0, 1] == '[' && st[-1, 1] == ']'
+						if in_sec && !written
+							out << "#{key}=#{val}"
+							written = true
+						end
+						in_sec = (st[1..-2].strip.downcase == sec_low)
+						found_sec = true if in_sec
+						out << l
+					elsif in_sec && (eq = st.index('=')) && st[0, eq].strip.downcase == key_low
+						out << "#{key}=#{val}" unless val.nil?
+						written = true
+					else
+						out << l
+					end
+				end
+				if !written
+					out << sec_hdr unless found_sec
+					out << "#{key}=#{val}" unless val.nil?
+				end
+				File.open(p, 'wb') { |f| f.write(out.join("\r\n") + "\r\n") }
+				1
+			rescue Exception
+				0
+			end
+		end
+		class WritePrivateProfileString < WritePrivateProfileStringA; end
+		class WritePrivateProfileStringW < WritePrivateProfileStringA; end
+
+		class GetTickCount
+			def call(args); Kernel32.tick_ms; end
+		end
+		class GetTickCount64 < GetTickCount; end
+
+		class Sleep
+			def call(args)
+				ms = args[0].to_i
+				Kernel.sleep(ms / 1000.0) if ms > 0 && ms <= 10_000
+				0
+			end
+		end
+
+		class GetFileAttributesA
+			def call(args)
+				p = args[0]
+				return -1 unless p.is_a?(String) && !p.empty?
+				p = p.tr('\\', '/')
+				return 0x10 if File.directory?(p)
+				return 0x20 if File.file?(p)
+				-1 # INVALID_FILE_ATTRIBUTES (0xFFFFFFFF)
+			end
+		end
+		class GetFileAttributes < GetFileAttributesA; end
+		class GetFileAttributesW < GetFileAttributesA; end
+
+		class CreateDirectoryA
+			def call(args)
+				p = args[0]
+				return 0 unless p.is_a?(String) && !p.empty?
+				p = p.tr('\\', '/')
+				return 1 if File.directory?(p)
+				Dir.mkdir(p)
+				1
+			rescue Exception
+				0
+			end
+		end
+		class CreateDirectory < CreateDirectoryA; end
+		class CreateDirectoryW < CreateDirectoryA; end
+
+		class GetCurrentDirectoryA
+			def call(args)
+				Kernel32.write_cstr(args[1], Dir.pwd, args[0])
+			end
+		end
+		class GetCurrentDirectory < GetCurrentDirectoryA; end
+		class GetCurrentDirectoryW < GetCurrentDirectoryA; end
+
+		class GetModuleFileNameA
+			def call(args)
+				Kernel32.write_cstr(args[1], File.join(Dir.pwd, 'Game.exe'), args[2])
+			end
+		end
+		class GetModuleFileName < GetModuleFileNameA; end
+		class GetModuleFileNameW < GetModuleFileNameA; end
+
+		class GetUserDefaultLangID
+			def call(args)
+				lang = (ENV['ESSENTIA_LANG'] || ENV['LANG'] || '').downcase
+				return 0x0C0A if lang[0, 2] == 'es'
+				return 0x040C if lang[0, 2] == 'fr'
+				return 0x0407 if lang[0, 2] == 'de'
+				return 0x0410 if lang[0, 2] == 'it'
+				return 0x0416 if lang[0, 2] == 'pt'
+				return 0x0411 if lang[0, 2] == 'ja'
+				0x0409 # en-US
+			end
+		end
+		class GetUserDefaultUILanguage < GetUserDefaultLangID; end
+		class GetSystemDefaultLangID < GetUserDefaultLangID; end
+
+		class MultiByteToWideChar
+			def call(args)
+				src = args[2].to_s
+				dst = args[4]
+				max_chars = args[5].to_i
+				wide = src.unpack('C*').pack('v*') + "\0\0"
+				return wide.length / 2 if max_chars <= 0 || !dst.is_a?(String)
+				bytes = wide[0, max_chars * 2] || ""
+				memcpy_string(dst, bytes)
+				bytes.length / 2
+			rescue Exception
+				0
+			end
+		end
+
+		class WideCharToMultiByte
+			def call(args)
+				src = args[2].to_s
+				dst = args[4]
+				max_bytes = args[5].to_i
+				out = src.unpack('v*').take_while { |c| c != 0 }.pack('C*')
+				return out.length + 1 if max_bytes <= 0 || !dst.is_a?(String)
+				Kernel32.write_cstr(dst, out, max_bytes)
+			rescue Exception
+				0
+			end
+		end
+
+		class RtlMoveMemory
+			def call(args)
+				dst, src, len = args[0], args[1], args[2].to_i
+				if dst.is_a?(String) && src.is_a?(String) && len > 0
+					n = [len, dst.length, src.length].min
+					i = 0
+					while i < n
+						dst.setbyte(i, src.getbyte(i))
+						i += 1
+					end
+				end
+				0
+			rescue Exception
+				0
+			end
+		end
+
+		class GetLastError
+			def call(args); 0; end
+		end
+	end
+
+	# ------------------------------------------------------------------ Shell32
+	module Shell32
+		class SHGetFolderPathA
+			def call(args)
+				# args: hwnd, csidl, hToken, dwFlags, pszPath
+				buf = args[4]
+				dir = ENV['ESSENTIA_DATA_DIR'].to_s
+				dir = System.data_directory if dir.empty? && defined?(System) && System.respond_to?(:data_directory)
+				dir = Dir.pwd if dir.nil? || dir.empty?
+				Kernel32.write_cstr(buf, dir)
+				0 # S_OK
+			end
+		end
+		class SHGetFolderPath < SHGetFolderPathA; end
+		class SHGetFolderPathW < SHGetFolderPathA; end
+
+		class SHGetSpecialFolderPathA
+			def call(args)
+				# args: hwnd, pszPath, csidl, fCreate
+				buf = args[1]
+				dir = ENV['ESSENTIA_DATA_DIR'].to_s
+				dir = System.data_directory if dir.empty? && defined?(System) && System.respond_to?(:data_directory)
+				dir = Dir.pwd if dir.nil? || dir.empty?
+				Kernel32.write_cstr(buf, dir)
+				1 # TRUE
+			end
+		end
+		class SHGetSpecialFolderPath < SHGetSpecialFolderPathA; end
+		class SHGetSpecialFolderPathW < SHGetSpecialFolderPathA; end
+
+		class ShellExecuteA
+			def call(args); 42; end # > 32 = success
+		end
+		class ShellExecute < ShellExecuteA; end
+		class ShellExecuteW < ShellExecuteA; end
+	end
+
+	# ------------------------------------------------------------------ Gdi32
+	module Gdi32
+		class FontDone
+			def call(args); 1; end
+		end
+		%w[AddFontResource AddFontResourceA AddFontResourceW
+		   AddFontResourceEx AddFontResourceExA AddFontResourceExW
+		   RemoveFontResource RemoveFontResourceA RemoveFontResourceW].each do |name|
+			const_set(name, Class.new(FontDone)) unless const_defined?(name)
+		end
+	end
+
+	# ------------------------------------------------------------------ Winmm
+	module Winmm
+		class TimeGetTime
+			def call(args); Kernel32.tick_ms; end
+		end
+	end
 end
 
 def kappatalize(s)
 	# (Essentia: s[0, 1] works the same in Ruby 1.8, where s[0] is a number)
-	s[0, 1] = s[0, 1].upcase
-	return s
+	out = s.to_s.dup
+	out[0, 1] = out[0, 1].upcase unless out.empty?
+	return out
 end
 
 class Win32API
@@ -427,14 +735,15 @@ class Win32API
 		@func = func
 		@called = false
 
-		dll = kappatalize(dll.chomp(".dll"))
-		func = kappatalize(func)
+		# Case-insensitive DLL normalization ("USER32.DLL", "Kernel32.dll", "shell32" -> "User32", "Kernel32", "Shell32")
+		dll_clean = kappatalize(dll.to_s.sub(/\.dll\z/i, '').downcase)
+		func_clean = kappatalize(func.to_s)
 
 		if !System.is_windows? or !NATIVE_ON_WINDOWS
-			if Win32API_Impl.const_defined?(dll)
-				dll_impl = Win32API_Impl.const_get(dll)
-				if dll_impl.const_defined?(func)
-					@mkxp_wrap_impl = dll_impl.const_get(func).new
+			if !dll_clean.empty? && Win32API_Impl.const_defined?(dll_clean)
+				dll_impl = Win32API_Impl.const_get(dll_clean)
+				if !func_clean.empty? && dll_impl.const_defined?(func_clean)
+					@mkxp_wrap_impl = dll_impl.const_get(func_clean).new
 					return
 				end
 			end
